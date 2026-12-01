@@ -177,11 +177,8 @@ public class StatementContext<N extends Statement> extends AbstractJavaParserCon
             }
         }
 
-        // If nothing is found we should ask the grand parent context.
-        return parentContext
-                .getParent()
-                .map(context -> context.solveSymbolAsValue(name))
-                .orElse(Optional.empty());
+        // If nothing is found we should ask the parent context.
+        return parentContext.solveSymbolAsValue(name);
     }
 
     @Override
