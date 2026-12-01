@@ -23,7 +23,6 @@ import static com.github.javaparser.ast.Node.Parsedness.UNPARSABLE;
 import static com.github.javaparser.utils.PositionUtils.sortByBeginPosition;
 import static com.github.javaparser.utils.Utils.*;
 import static java.util.stream.Collectors.joining;
-
 import com.github.javaparser.ast.*;
 import com.github.javaparser.ast.body.*;
 import com.github.javaparser.ast.comments.*;
@@ -46,6 +45,37 @@ import com.github.javaparser.printer.configuration.imports.DefaultImportOrdering
 import java.util.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Pattern;
+import org.mvel3.parser.ast.expr.InlineCastExpr;
+import org.mvel3.parser.ast.expr.BigDecimalLiteralExpr;
+import org.mvel3.parser.ast.expr.BigIntegerLiteralExpr;
+import org.mvel3.parser.ast.expr.DrlNameExpr;
+import org.mvel3.parser.ast.expr.DrlxExpression;
+import org.mvel3.parser.ast.expr.FullyQualifiedInlineCastExpr;
+import org.mvel3.parser.ast.expr.HalfBinaryExpr;
+import org.mvel3.parser.ast.expr.HalfPointFreeExpr;
+import org.mvel3.parser.ast.expr.PointFreeExpr;
+import org.mvel3.parser.ast.expr.ListCreationLiteralExpressionElement;
+import org.mvel3.parser.ast.expr.ListCreationLiteralExpression;
+import org.mvel3.parser.ast.expr.MapCreationLiteralExpressionKeyValuePair;
+import org.mvel3.parser.ast.expr.MapCreationLiteralExpression;
+import org.mvel3.parser.ast.expr.NullSafeFieldAccessExpr;
+import org.mvel3.parser.ast.expr.NullSafeMethodCallExpr;
+import org.mvel3.parser.ast.expr.TemporalLiteralChunkExpr;
+import org.mvel3.parser.ast.expr.TemporalLiteralExpr;
+import org.mvel3.parser.ast.expr.TemporalLiteralInfiniteChunkExpr;
+import org.mvel3.parser.ast.expr.ModifyStatement;
+import org.mvel3.parser.ast.expr.WithStatement;
+import org.mvel3.parser.ast.expr.CompactWithExpression;
+import org.mvel3.parser.ast.expr.OOPathChunk;
+import org.mvel3.parser.ast.expr.OOPathExpr;
+import org.mvel3.parser.ast.expr.RuleBody;
+import org.mvel3.parser.ast.expr.RuleConsequence;
+import org.mvel3.parser.ast.expr.RuleDeclaration;
+import org.mvel3.parser.ast.expr.RuleJoinedPatterns;
+import org.mvel3.parser.ast.expr.RulePattern;
+import org.mvel3.parser.ast.expr.AbstractContextStatement;
+import org.mvel3.parser.ast.expr.RuleItem;
+import org.mvel3.parser.ast.expr.TemporalChunkExpr;
 
 /**
  * Outputs the AST as formatted Java source code.
@@ -85,11 +115,7 @@ public class DefaultPrettyPrinterVisitor implements VoidVisitor<Void> {
      */
     protected void printModifiers(final NodeList<Modifier> modifiers) {
         if (modifiers.size() > 0) {
-            printer.print(
-                    modifiers.stream()
-                                    .map(Modifier::getKeyword)
-                                    .map(Modifier.Keyword::asString)
-                                    .collect(joining(" ")) + " ");
+            printer.print(modifiers.stream().map(Modifier::getKeyword).map(Modifier.Keyword::asString).collect(joining(" ")) + " ");
         }
     }
 
@@ -149,8 +175,7 @@ public class DefaultPrettyPrinterVisitor implements VoidVisitor<Void> {
      * If {@code prefixWithASpace} is set, outputs an additional space at the beginning if there are annotations
      * to output.
      */
-    protected void printAnnotations(
-            final NodeList<AnnotationExpr> annotations, boolean prefixWithASpace, final Void arg) {
+    protected void printAnnotations(final NodeList<AnnotationExpr> annotations, boolean prefixWithASpace, final Void arg) {
         if (annotations.isEmpty()) {
             return;
         }
@@ -211,8 +236,7 @@ public class DefaultPrettyPrinterVisitor implements VoidVisitor<Void> {
     protected <T extends Expression> void printArguments(final NodeList<T> args, final Void arg) {
         printer.print("(");
         if (!isNullOrEmpty(args)) {
-            boolean columnAlignParameters = (args.size() > 1)
-                    && getOption(ConfigOption.COLUMN_ALIGN_PARAMETERS).isPresent();
+            boolean columnAlignParameters = (args.size() > 1) && getOption(ConfigOption.COLUMN_ALIGN_PARAMETERS).isPresent();
             if (columnAlignParameters) {
                 printer.indentWithAlignTo(printer.getCursor().column);
             }
@@ -247,8 +271,7 @@ public class DefaultPrettyPrinterVisitor implements VoidVisitor<Void> {
      * @param separator seperator between the list items
      * @param postfix suffix for the list output
      */
-    protected void printPrePostFixOptionalList(
-            final NodeList<? extends Visitable> args, final Void arg, String prefix, String separator, String postfix) {
+    protected void printPrePostFixOptionalList(final NodeList<? extends Visitable> args, final Void arg, String prefix, String separator, String postfix) {
         if (!args.isEmpty()) {
             printer.print(prefix);
             for (final Iterator<? extends Visitable> i = args.iterator(); i.hasNext(); ) {
@@ -274,8 +297,7 @@ public class DefaultPrettyPrinterVisitor implements VoidVisitor<Void> {
      * @param separator seperator between the list items
      * @param postfix suffix for the list output
      */
-    protected void printPrePostFixRequiredList(
-            final NodeList<? extends Visitable> args, final Void arg, String prefix, String separator, String postfix) {
+    protected void printPrePostFixRequiredList(final NodeList<? extends Visitable> args, final Void arg, String prefix, String separator, String postfix) {
         printer.print(prefix);
         if (!args.isEmpty()) {
             for (final Iterator<? extends Visitable> i = args.iterator(); i.hasNext(); ) {
@@ -374,9 +396,7 @@ public class DefaultPrettyPrinterVisitor implements VoidVisitor<Void> {
             printTypeParameters(n.getTypeParameters(), arg);
             if (!n.getExtendedTypes().isEmpty()) {
                 printer.print(" extends ");
-                for (final Iterator<ClassOrInterfaceType> i =
-                                n.getExtendedTypes().iterator();
-                        i.hasNext(); ) {
+                for (final Iterator<ClassOrInterfaceType> i = n.getExtendedTypes().iterator(); i.hasNext(); ) {
                     final ClassOrInterfaceType c = i.next();
                     c.accept(this, arg);
                     if (i.hasNext()) {
@@ -386,9 +406,7 @@ public class DefaultPrettyPrinterVisitor implements VoidVisitor<Void> {
             }
             if (!n.getImplementedTypes().isEmpty()) {
                 printer.print(" implements ");
-                for (final Iterator<ClassOrInterfaceType> i =
-                                n.getImplementedTypes().iterator();
-                        i.hasNext(); ) {
+                for (final Iterator<ClassOrInterfaceType> i = n.getImplementedTypes().iterator(); i.hasNext(); ) {
                     final ClassOrInterfaceType c = i.next();
                     c.accept(this, arg);
                     if (i.hasNext()) {
@@ -398,9 +416,7 @@ public class DefaultPrettyPrinterVisitor implements VoidVisitor<Void> {
             }
             if (!n.getPermittedTypes().isEmpty()) {
                 printer.print(" permits ");
-                for (final Iterator<ClassOrInterfaceType> i =
-                                n.getPermittedTypes().iterator();
-                        i.hasNext(); ) {
+                for (final Iterator<ClassOrInterfaceType> i = n.getPermittedTypes().iterator(); i.hasNext(); ) {
                     final ClassOrInterfaceType c = i.next();
                     c.accept(this, arg);
                     if (i.hasNext()) {
@@ -447,9 +463,7 @@ public class DefaultPrettyPrinterVisitor implements VoidVisitor<Void> {
         printer.print(")");
         if (!n.getImplementedTypes().isEmpty()) {
             printer.print(" implements ");
-            for (final Iterator<ClassOrInterfaceType> i =
-                            n.getImplementedTypes().iterator();
-                    i.hasNext(); ) {
+            for (final Iterator<ClassOrInterfaceType> i = n.getImplementedTypes().iterator(); i.hasNext(); ) {
                 final ClassOrInterfaceType c = i.next();
                 c.accept(this, arg);
                 if (i.hasNext()) {
@@ -470,12 +484,9 @@ public class DefaultPrettyPrinterVisitor implements VoidVisitor<Void> {
     @Override
     public void visit(final TraditionalJavadocComment n, final Void arg) {
         printOrphanCommentsBeforeThisChildNode(n);
-        if (getOption(ConfigOption.PRINT_COMMENTS).isPresent()
-                && getOption(ConfigOption.PRINT_JAVADOC).isPresent()) {
+        if (getOption(ConfigOption.PRINT_COMMENTS).isPresent() && getOption(ConfigOption.PRINT_JAVADOC).isPresent()) {
             printer.println(n.getHeader());
-            final String commentContent = normalizeEolInTextBlock(
-                    n.getContent(),
-                    getOption(ConfigOption.END_OF_LINE_CHARACTER).get().asString());
+            final String commentContent = normalizeEolInTextBlock(n.getContent(), getOption(ConfigOption.END_OF_LINE_CHARACTER).get().asString());
             String[] lines = commentContent.split("\\R");
             List<String> strippedLines = new ArrayList<>();
             for (String line : lines) {
@@ -662,21 +673,19 @@ public class DefaultPrettyPrinterVisitor implements VoidVisitor<Void> {
         printOrphanCommentsBeforeThisChildNode(n);
         printComment(n.getComment(), arg);
         n.getName().accept(this, arg);
-        n.findAncestor(NodeWithVariables.class).ifPresent(ancestor -> ((NodeWithVariables<?>) ancestor)
-                .getMaximumCommonType()
-                .ifPresent(commonType -> {
-                    final Type type = n.getType();
-                    ArrayType arrayType = null;
-                    for (int i = commonType.getArrayLevel(); i < type.getArrayLevel(); i++) {
-                        if (arrayType == null) {
-                            arrayType = (ArrayType) type;
-                        } else {
-                            arrayType = (ArrayType) arrayType.getComponentType();
-                        }
-                        printAnnotations(arrayType.getAnnotations(), true, arg);
-                        printer.print("[]");
-                    }
-                }));
+        n.findAncestor(NodeWithVariables.class).ifPresent(ancestor -> ((NodeWithVariables<?>) ancestor).getMaximumCommonType().ifPresent(commonType -> {
+            final Type type = n.getType();
+            ArrayType arrayType = null;
+            for (int i = commonType.getArrayLevel(); i < type.getArrayLevel(); i++) {
+                if (arrayType == null) {
+                    arrayType = (ArrayType) type;
+                } else {
+                    arrayType = (ArrayType) arrayType.getComponentType();
+                }
+                printAnnotations(arrayType.getAnnotations(), true, arg);
+                printer.print("[]");
+            }
+        }));
         if (n.getInitializer().isPresent()) {
             printer.print(" = ");
             n.getInitializer().get().accept(this, arg);
@@ -702,7 +711,8 @@ public class DefaultPrettyPrinterVisitor implements VoidVisitor<Void> {
                 expr.accept(this, arg);
                 if (i.hasNext()) {
                     printer.print(multiLine ? "," : ", ");
-                    if (multiLine) printer.println();
+                    if (multiLine)
+                        printer.println();
                 }
             }
             if (multiLine) {
@@ -724,8 +734,7 @@ public class DefaultPrettyPrinterVisitor implements VoidVisitor<Void> {
      * and the array consists of {@code AnnotationExpr} entries.
      */
     private boolean doPrintAsArrayOfAnnotations(final ArrayInitializerExpr n) {
-        return getOption(ConfigOption.INDENT_PRINT_ARRAYS_OF_ANNOTATIONS).isPresent()
-                && n.getValues().stream().allMatch(s -> s instanceof AnnotationExpr);
+        return getOption(ConfigOption.INDENT_PRINT_ARRAYS_OF_ANNOTATIONS).isPresent() && n.getValues().stream().allMatch(s -> s instanceof AnnotationExpr);
     }
 
     @Override
@@ -991,24 +1000,16 @@ public class DefaultPrettyPrinterVisitor implements VoidVisitor<Void> {
         AtomicBoolean columnAlignFirstMethodChain = new AtomicBoolean();
         if (getOption(ConfigOption.COLUMN_ALIGN_FIRST_METHOD_CHAIN).isPresent()) {
             // pick the kind of expressions where vertically aligning method calls is okay.
-            if (n.findAncestor(Statement.class)
-                    .map(p -> p.isReturnStmt() || p.isThrowStmt() || p.isAssertStmt() || p.isExpressionStmt())
-                    .orElse(false)) {
+            if (n.findAncestor(Statement.class).map(p -> p.isReturnStmt() || p.isThrowStmt() || p.isAssertStmt() || p.isExpressionStmt()).orElse(false)) {
                 // search for first parent that does not have its child as scope
                 Node c = n;
                 Optional<Node> p = c.getParentNode();
-                while (p.isPresent()
-                        && p.filter(NodeWithTraversableScope.class::isInstance)
-                                .map(NodeWithTraversableScope.class::cast)
-                                .flatMap(NodeWithTraversableScope::traverseScope)
-                                .map(c::equals)
-                                .orElse(false)) {
+                while (p.isPresent() && p.filter(NodeWithTraversableScope.class::isInstance).map(NodeWithTraversableScope.class::cast).flatMap(NodeWithTraversableScope::traverseScope).map(c::equals).orElse(false)) {
                     c = p.get();
                     p = c.getParentNode();
                 }
                 // check if the parent is a method call and thus we are in an argument list
-                columnAlignFirstMethodChain.set(
-                        !p.filter(MethodCallExpr.class::isInstance).isPresent());
+                columnAlignFirstMethodChain.set(!p.filter(MethodCallExpr.class::isInstance).isPresent());
             }
         }
         // we are at the last method call of a call chain
@@ -1016,12 +1017,7 @@ public class DefaultPrettyPrinterVisitor implements VoidVisitor<Void> {
         AtomicBoolean lastMethodInCallChain = new AtomicBoolean(true);
         if (columnAlignFirstMethodChain.get()) {
             Node node = n;
-            while (node.getParentNode()
-                    .filter(NodeWithTraversableScope.class::isInstance)
-                    .map(NodeWithTraversableScope.class::cast)
-                    .flatMap(NodeWithTraversableScope::traverseScope)
-                    .map(node::equals)
-                    .orElse(false)) {
+            while (node.getParentNode().filter(NodeWithTraversableScope.class::isInstance).map(NodeWithTraversableScope.class::cast).flatMap(NodeWithTraversableScope::traverseScope).map(node::equals).orElse(false)) {
                 node = node.getParentNode().orElseThrow(AssertionError::new);
                 if (node instanceof MethodCallExpr) {
                     lastMethodInCallChain.set(false);
@@ -1035,8 +1031,7 @@ public class DefaultPrettyPrinterVisitor implements VoidVisitor<Void> {
         if (columnAlignFirstMethodChain.get()) {
             Optional<Expression> s = n.getScope();
             while (s.filter(NodeWithTraversableScope.class::isInstance).isPresent()) {
-                Optional<Expression> parentScope =
-                        s.map(NodeWithTraversableScope.class::cast).flatMap(NodeWithTraversableScope::traverseScope);
+                Optional<Expression> parentScope = s.map(NodeWithTraversableScope.class::cast).flatMap(NodeWithTraversableScope::traverseScope);
                 if (s.filter(MethodCallExpr.class::isInstance).isPresent() && parentScope.isPresent()) {
                     methodCallWithScopeInScope.set(true);
                     break;
@@ -1473,9 +1468,7 @@ public class DefaultPrettyPrinterVisitor implements VoidVisitor<Void> {
         n.getName().accept(this, arg);
         if (!n.getImplementedTypes().isEmpty()) {
             printer.print(" implements ");
-            for (final Iterator<ClassOrInterfaceType> i =
-                            n.getImplementedTypes().iterator();
-                    i.hasNext(); ) {
+            for (final Iterator<ClassOrInterfaceType> i = n.getImplementedTypes().iterator(); i.hasNext(); ) {
                 final ClassOrInterfaceType c = i.next();
                 c.accept(this, arg);
                 if (i.hasNext()) {
@@ -1487,11 +1480,7 @@ public class DefaultPrettyPrinterVisitor implements VoidVisitor<Void> {
         printer.indent();
         if (n.getEntries().isNonEmpty()) {
             // Either we hit the constant amount limit in the configurations, or any of the constants has a comment
-            final boolean alignVertically = n.getEntries().size()
-                            > getOption(ConfigOption.MAX_ENUM_CONSTANTS_TO_ALIGN_HORIZONTALLY)
-                                    .get()
-                                    .asInteger()
-                    || n.getEntries().stream().anyMatch(e -> e.getComment().isPresent());
+            final boolean alignVertically = n.getEntries().size() > getOption(ConfigOption.MAX_ENUM_CONSTANTS_TO_ALIGN_HORIZONTALLY).get().asInteger() || n.getEntries().stream().anyMatch(e -> e.getComment().isPresent());
             printer.println();
             for (final Iterator<EnumConstantDeclaration> i = n.getEntries().iterator(); i.hasNext(); ) {
                 final EnumConstantDeclaration e = i.next();
@@ -1552,27 +1541,34 @@ public class DefaultPrettyPrinterVisitor implements VoidVisitor<Void> {
         printer.print("if (");
         n.getCondition().accept(this, arg);
         final boolean thenBlock = n.getThenStmt() instanceof BlockStmt;
-        if ( // block statement should start on the same line
-        thenBlock) printer.print(") ");
+        if (// block statement should start on the same line
+        thenBlock)
+            printer.print(") ");
         else {
             printer.println(")");
             printer.indent();
         }
         n.getThenStmt().accept(this, arg);
-        if (!thenBlock) printer.unindent();
+        if (!thenBlock)
+            printer.unindent();
         if (n.getElseStmt().isPresent()) {
-            if (thenBlock) printer.print(" ");
-            else printer.println();
+            if (thenBlock)
+                printer.print(" ");
+            else
+                printer.println();
             final boolean elseIf = n.getElseStmt().orElse(null) instanceof IfStmt;
             final boolean elseBlock = n.getElseStmt().orElse(null) instanceof BlockStmt;
-            if ( // put chained if and start of block statement on a same level
-            elseIf || elseBlock) printer.print("else ");
+            if (// put chained if and start of block statement on a same level
+            elseIf || elseBlock)
+                printer.print("else ");
             else {
                 printer.println("else");
                 printer.indent();
             }
-            if (n.getElseStmt().isPresent()) n.getElseStmt().get().accept(this, arg);
-            if (!(elseIf || elseBlock)) printer.unindent();
+            if (n.getElseStmt().isPresent())
+                n.getElseStmt().get().accept(this, arg);
+            if (!(elseIf || elseBlock))
+                printer.unindent();
         }
     }
 
@@ -1800,8 +1796,7 @@ public class DefaultPrettyPrinterVisitor implements VoidVisitor<Void> {
         if (!getOption(ConfigOption.PRINT_COMMENTS).isPresent()) {
             return;
         }
-        printer.print(n.getHeader())
-                .println(normalizeEolInTextBlock(RTRIM.matcher(n.getContent()).replaceAll(""), ""));
+        printer.print(n.getHeader()).println(normalizeEolInTextBlock(RTRIM.matcher(n.getContent()).replaceAll(""), ""));
     }
 
     @Override
@@ -1809,9 +1804,7 @@ public class DefaultPrettyPrinterVisitor implements VoidVisitor<Void> {
         if (!getOption(ConfigOption.PRINT_COMMENTS).isPresent()) {
             return;
         }
-        final String commentContent = normalizeEolInTextBlock(
-                n.getContent(),
-                getOption(ConfigOption.END_OF_LINE_CHARACTER).get().asString());
+        final String commentContent = normalizeEolInTextBlock(n.getContent(), getOption(ConfigOption.END_OF_LINE_CHARACTER).get().asString());
         // as BlockComment should not be formatted, -1 to preserve any trailing empty line if present
         String[] lines = commentContent.split("\\R", -1);
         printer.print(n.getHeader());
@@ -1831,9 +1824,7 @@ public class DefaultPrettyPrinterVisitor implements VoidVisitor<Void> {
         if (!getOption(ConfigOption.PRINT_COMMENTS).isPresent()) {
             return;
         }
-        final String commentContent = normalizeEolInTextBlock(
-                n.getContent(),
-                getOption(ConfigOption.END_OF_LINE_CHARACTER).get().asString());
+        final String commentContent = normalizeEolInTextBlock(n.getContent(), getOption(ConfigOption.END_OF_LINE_CHARACTER).get().asString());
         String[] lines = commentContent.split("\\R");
         for (int i = 0; i < (lines.length - 1); i++) {
             printer.print(n.getHeader());
@@ -2022,10 +2013,13 @@ public class DefaultPrettyPrinterVisitor implements VoidVisitor<Void> {
      * Print all orphaned comments coming right before {@code node}.
      */
     protected void printOrphanCommentsBeforeThisChildNode(final Node node) {
-        if (!getOption(ConfigOption.PRINT_COMMENTS).isPresent()) return;
-        if (node instanceof Comment) return;
+        if (!getOption(ConfigOption.PRINT_COMMENTS).isPresent())
+            return;
+        if (node instanceof Comment)
+            return;
         Node parent = node.getParentNode().orElse(null);
-        if (parent == null) return;
+        if (parent == null)
+            return;
         List<Node> everything = new ArrayList<>(parent.getChildNodes());
         sortByBeginPosition(everything);
         int positionOfTheChild = -1;
@@ -2041,14 +2035,13 @@ public class DefaultPrettyPrinterVisitor implements VoidVisitor<Void> {
         }
         int positionOfPreviousChild = -1;
         for (int i = positionOfTheChild - 1; i >= 0 && positionOfPreviousChild == -1; i--) {
-            if (!(everything.get(i) instanceof Comment)) positionOfPreviousChild = i;
+            if (!(everything.get(i) instanceof Comment))
+                positionOfPreviousChild = i;
         }
         for (int i = positionOfPreviousChild + 1; i < positionOfTheChild; i++) {
             Node nodeToPrint = everything.get(i);
             if (!(nodeToPrint instanceof Comment))
-                throw new RuntimeException(
-                        "Expected comment, instead " + nodeToPrint.getClass() + ". Position of previous child: "
-                                + positionOfPreviousChild + ", position of child " + positionOfTheChild);
+                throw new RuntimeException("Expected comment, instead " + nodeToPrint.getClass() + ". Position of previous child: " + positionOfPreviousChild + ", position of child " + positionOfTheChild);
             nodeToPrint.accept(this, null);
         }
     }
@@ -2057,7 +2050,8 @@ public class DefaultPrettyPrinterVisitor implements VoidVisitor<Void> {
      * Print all orphan comments coming at the end of the given {@code node}.
      */
     protected void printOrphanCommentsEnding(final Node node) {
-        if (!getOption(ConfigOption.PRINT_COMMENTS).isPresent()) return;
+        if (!getOption(ConfigOption.PRINT_COMMENTS).isPresent())
+            return;
         List<Node> everything = new ArrayList<>(node.getChildNodes());
         sortByBeginPosition(everything);
         if (everything.isEmpty()) {
@@ -2081,14 +2075,16 @@ public class DefaultPrettyPrinterVisitor implements VoidVisitor<Void> {
      * Conditionally increase indent.
      */
     private void indentIf(boolean expr) {
-        if (expr) printer.indent();
+        if (expr)
+            printer.indent();
     }
 
     /**
      * Conditionally decrease indent.
      */
     private void unindentIf(boolean expr) {
-        if (expr) printer.unindent();
+        if (expr)
+            printer.unindent();
     }
 
     /**
@@ -2096,5 +2092,350 @@ public class DefaultPrettyPrinterVisitor implements VoidVisitor<Void> {
      */
     protected Optional<ConfigurationOption> getOption(ConfigOption cOption) {
         return configuration.get(new DefaultConfigurationOption(cOption));
+    }
+
+    @Override
+    public void visit(final InlineCastExpr n, final Void arg) {
+        printOrphanCommentsBeforeThisChildNode(n);
+        printComment(n.getComment(), arg);
+        n.getExpression().accept(this, arg);
+        printer.print("#");
+        n.getType().accept(this, arg);
+        printer.print("#");
+    }
+
+    @Override
+    public void visit(final BigDecimalLiteralExpr n, final Void arg) {
+        printOrphanCommentsBeforeThisChildNode(n);
+        printComment(n.getComment(), arg);
+        printer.print(n.getValue());
+        printer.print("B");
+    }
+
+    @Override
+    public void visit(final BigIntegerLiteralExpr n, final Void arg) {
+        printOrphanCommentsBeforeThisChildNode(n);
+        printComment(n.getComment(), arg);
+        printer.print(n.getValue());
+        printer.print("I");
+    }
+
+    @Override
+    public void visit(final DrlNameExpr n, final Void arg) {
+        printOrphanCommentsBeforeThisChildNode(n);
+        printComment(n.getComment(), arg);
+        for (int i = 0; i < n.getBackReferencesCount(); i++) {
+            printer.print("../");
+        }
+        n.getName().accept(this, arg);
+    }
+
+    @Override
+    public void visit(final DrlxExpression n, final Void arg) {
+        printOrphanCommentsBeforeThisChildNode(n);
+        printComment(n.getComment(), arg);
+        if (n.getBind() != null) {
+            n.getBind().accept(this, arg);
+            printer.print(" : ");
+        }
+        n.getExpr().accept(this, arg);
+    }
+
+    @Override
+    public void visit(final FullyQualifiedInlineCastExpr n, final Void arg) {
+        printOrphanCommentsBeforeThisChildNode(n);
+        printComment(n.getComment(), arg);
+        n.getExpression().accept(this, arg);
+        printer.print("#");
+        n.getType().accept(this, arg);
+        printer.print("#");
+    }
+
+    @Override
+    public void visit(final HalfBinaryExpr n, final Void arg) {
+        printOrphanCommentsBeforeThisChildNode(n);
+        printComment(n.getComment(), arg);
+        printer.print(n.getOperator().asString());
+        printer.print(" ");
+        n.getRight().accept(this, arg);
+    }
+
+    @Override
+    public void visit(final HalfPointFreeExpr n, final Void arg) {
+        printOrphanCommentsBeforeThisChildNode(n);
+        printComment(n.getComment(), arg);
+        if (n.isNegated()) {
+            printer.print("not ");
+        }
+        n.getOperator().accept(this, arg);
+        if (n.getArg1() != null) {
+            printer.print("[");
+            n.getArg1().accept(this, arg);
+            if (n.getArg2() != null) {
+                printer.print(",");
+                n.getArg2().accept(this, arg);
+            }
+            if (n.getArg3() != null) {
+                printer.print(",");
+                n.getArg3().accept(this, arg);
+            }
+            if (n.getArg4() != null) {
+                printer.print(",");
+                n.getArg4().accept(this, arg);
+            }
+            printer.print("]");
+        }
+        printer.print(" ");
+        NodeList<Expression> rightExprs = n.getRight();
+        if (rightExprs.size() == 1) {
+            rightExprs.get(0).accept(this, arg);
+        } else {
+            printer.print("(");
+            rightExprs.get(0).accept(this, arg);
+            for (int i = 1; i < rightExprs.size(); i++) {
+                printer.print(", ");
+                rightExprs.get(i).accept(this, arg);
+            }
+            printer.print(")");
+        }
+    }
+
+    @Override
+    public void visit(final PointFreeExpr n, final Void arg) {
+    }
+
+    @Override
+    public void visit(final ListCreationLiteralExpressionElement n, final Void arg) {
+    }
+
+    @Override
+    public void visit(final ListCreationLiteralExpression n, final Void arg) {
+    }
+
+    @Override
+    public void visit(final MapCreationLiteralExpressionKeyValuePair n, final Void arg) {
+    }
+
+    @Override
+    public void visit(final MapCreationLiteralExpression n, final Void arg) {
+    }
+
+    @Override
+    public void visit(final NullSafeFieldAccessExpr n, final Void arg) {
+        printOrphanCommentsBeforeThisChildNode(n);
+        printComment(n.getComment(), arg);
+        n.getScope().accept(this, arg);
+        printer.print("!.");
+        n.getName().accept(this, arg);
+    }
+
+    @Override
+    public void visit(final NullSafeMethodCallExpr n, final Void arg) {
+        printOrphanCommentsBeforeThisChildNode(n);
+        printComment(n.getComment(), arg);
+        n.getScope().ifPresent(scope -> {
+            scope.accept(this, arg);
+            printer.print("!.");
+        });
+        printTypeArgs(n, arg);
+        n.getName().accept(this, arg);
+        printArguments(n.getArguments(), arg);
+    }
+
+    @Override
+    public void visit(final TemporalLiteralChunkExpr n, final Void arg) {
+        printOrphanCommentsBeforeThisChildNode(n);
+        printComment(n.getComment(), arg);
+        printer.print(Integer.toString(n.getValue()));
+        switch(n.getTimeUnit()) {
+            case MILLISECONDS:
+                printer.print("ms");
+                break;
+            case SECONDS:
+                printer.print("s");
+                break;
+            case MINUTES:
+                printer.print("m");
+                break;
+            case HOURS:
+                printer.print("h");
+                break;
+            case DAYS:
+                printer.print("d");
+                break;
+            default:
+                break;
+        }
+    }
+
+    @Override
+    public void visit(final TemporalLiteralExpr n, final Void arg) {
+        printOrphanCommentsBeforeThisChildNode(n);
+        printComment(n.getComment(), arg);
+        for (TemporalChunkExpr chunk : n.getChunks()) {
+            chunk.accept(this, arg);
+        }
+    }
+
+    @Override
+    public void visit(final TemporalLiteralInfiniteChunkExpr n, final Void arg) {
+        printOrphanCommentsBeforeThisChildNode(n);
+        printComment(n.getComment(), arg);
+        printer.print("*");
+    }
+
+    @Override
+    public void visit(final ModifyStatement n, final Void arg) {
+        printOrphanCommentsBeforeThisChildNode(n);
+        printComment(n.getComment(), arg);
+        printer.print("modify (");
+        visitContextStatement(n, arg);
+    }
+
+    @Override
+    public void visit(final WithStatement n, final Void arg) {
+        printOrphanCommentsBeforeThisChildNode(n);
+        printComment(n.getComment(), arg);
+        printer.print("with (");
+        visitContextStatement(n, arg);
+    }
+
+    @Override
+    public void visit(final CompactWithExpression n, final Void arg) {
+        printOrphanCommentsBeforeThisChildNode(n);
+        printComment(n.getComment(), arg);
+        n.getTarget().accept(this, arg);
+        printer.print("{");
+        for (int i = 0; i < n.getAssignments().size(); i++) {
+            n.getAssignments().get(i).accept(this, arg);
+            if (i < n.getAssignments().size() - 1) {
+                printer.print(", ");
+            }
+        }
+        printer.print("}");
+    }
+
+    @Override
+    public void visit(final OOPathChunk n, final Void arg) {
+        printOrphanCommentsBeforeThisChildNode(n);
+        printComment(n.getComment(), arg);
+        if (n.isSingleValue()) {
+            printer.print(".");
+        } else {
+            if (n.isPassive()) {
+                printer.print("?");
+            }
+            printer.print("/");
+        }
+        n.getField().accept(this, arg);
+        n.getInlineCast().ifPresent(inlineCast -> {
+            printer.print("#");
+            inlineCast.accept(this, arg);
+        });
+        List<DrlxExpression> conditions = n.getConditions();
+        if (!conditions.isEmpty()) {
+            printer.print("[");
+            for (int i = 0; i < conditions.size(); i++) {
+                conditions.get(i).accept(this, arg);
+                if (i < conditions.size() - 1) {
+                    printer.print(",");
+                }
+            }
+            printer.print("]");
+        }
+    }
+
+    @Override
+    public void visit(final OOPathExpr n, final Void arg) {
+        printOrphanCommentsBeforeThisChildNode(n);
+        printComment(n.getComment(), arg);
+        for (OOPathChunk chunk : n.getChunks()) {
+            chunk.accept(this, arg);
+        }
+    }
+
+    @Override
+    public void visit(final RuleBody n, final Void arg) {
+        printOrphanCommentsBeforeThisChildNode(n);
+        printComment(n.getComment(), arg);
+        NodeList<RuleItem> items = n.getItems();
+        for (int i = 0; i < items.size(); i++) {
+            if (i > 0) {
+                printer.println();
+            }
+            items.get(i).accept(this, arg);
+        }
+        if (!items.isEmpty()) {
+            printer.println();
+        }
+    }
+
+    @Override
+    public void visit(final RuleConsequence n, final Void arg) {
+        printOrphanCommentsBeforeThisChildNode(n);
+        printComment(n.getComment(), arg);
+        printer.print("do ");
+        n.getStatement().accept(this, arg);
+    }
+
+    @Override
+    public void visit(final RuleDeclaration n, final Void arg) {
+        printOrphanCommentsBeforeThisChildNode(n);
+        printComment(n.getComment(), arg);
+        printMemberAnnotations(n.getAnnotations(), arg);
+        printModifiers(n.getModifiers());
+        printer.print("rule ");
+        n.getName().accept(this, arg);
+        printer.println(" {");
+        printer.indent();
+        n.getRuleBody().accept(this, arg);
+        printer.unindent();
+        printOrphanCommentsEnding(n);
+        printer.println("}");
+    }
+
+    @Override
+    public void visit(final RuleJoinedPatterns n, final Void arg) {
+        printOrphanCommentsBeforeThisChildNode(n);
+        printComment(n.getComment(), arg);
+        printer.print(n.getType().name());
+        printer.print(" (");
+        for (int i = 0; i < n.getItems().size(); i++) {
+            if (i > 0) {
+                printer.print(", ");
+            }
+            n.getItems().get(i).accept(this, arg);
+        }
+        printer.print(")");
+    }
+
+    @Override
+    public void visit(final RulePattern n, final Void arg) {
+        printOrphanCommentsBeforeThisChildNode(n);
+        printComment(n.getComment(), arg);
+        n.getType().accept(this, arg);
+        printer.print(" ");
+        n.getBind().accept(this, arg);
+        printer.print(" : ");
+        n.getExpr().accept(this, arg);
+    }
+
+    private void visitContextStatement(AbstractContextStatement<?, ?> contextExpression, Void arg) {
+        if (contextExpression.getTarget() != null) {
+            contextExpression.getTarget().accept(this, arg);
+        }
+        printer.print(") { ");
+        boolean first = true;
+        for (Statement stmt : contextExpression.getExpressions()) {
+            if (!first) {
+                printer.print("; ");
+            }
+            first = false;
+            stmt.accept(this, arg);
+        }
+        if (!contextExpression.getExpressions().isEmpty()) {
+            printer.print(";");
+        }
+        printer.print(" }");
     }
 }

@@ -1,0 +1,546 @@
+diff --git a/javaparser-core/src/main/java/com/github/javaparser/printer/PrettyPrintVisitor.java b/javaparser-core/src/main/java/com/github/javaparser/printer/PrettyPrintVisitor.java
+index 599e76732..215610a43 100644
+--- a/javaparser-core/src/main/java/com/github/javaparser/printer/PrettyPrintVisitor.java
++++ b/javaparser-core/src/main/java/com/github/javaparser/printer/PrettyPrintVisitor.java
+@@ -1,5 +1,4 @@
+ /*
+- * Copyright (C) 2007-2010 Júlio Vilmar Gesser.
+  * Copyright (C) 2011, 2013-2023 The JavaParser Team.
+  *
+  * This file is part of JavaParser.
+@@ -20,17 +19,6 @@
+  */
+ package com.github.javaparser.printer;
+ 
+-import static com.github.javaparser.ast.Node.Parsedness.UNPARSABLE;
+-import static com.github.javaparser.utils.PositionUtils.sortByBeginPosition;
+-import static com.github.javaparser.utils.Utils.*;
+-import static java.util.Comparator.comparingInt;
+-import static java.util.stream.Collectors.joining;
+-
+-import java.util.*;
+-import java.util.concurrent.atomic.AtomicBoolean;
+-import java.util.regex.Pattern;
+-import java.util.stream.Collectors;
+-
+ import com.github.javaparser.ast.*;
+ import com.github.javaparser.ast.body.*;
+ import com.github.javaparser.ast.comments.BlockComment;
+@@ -45,6 +33,46 @@ import com.github.javaparser.ast.type.*;
+ import com.github.javaparser.ast.visitor.Visitable;
+ import com.github.javaparser.ast.visitor.VoidVisitor;
+ import com.github.javaparser.printer.configuration.PrettyPrinterConfiguration;
++import java.util.*;
++import java.util.concurrent.atomic.AtomicBoolean;
++import java.util.regex.Pattern;
++import java.util.stream.Collectors;
++import org.mvel3.parser.ast.expr.AbstractContextStatement;
++import org.mvel3.parser.ast.expr.BigDecimalLiteralExpr;
++import org.mvel3.parser.ast.expr.BigIntegerLiteralExpr;
++import org.mvel3.parser.ast.expr.DrlNameExpr;
++import org.mvel3.parser.ast.expr.DrlxExpression;
++import org.mvel3.parser.ast.expr.FullyQualifiedInlineCastExpr;
++import org.mvel3.parser.ast.expr.HalfBinaryExpr;
++import org.mvel3.parser.ast.expr.HalfPointFreeExpr;
++import org.mvel3.parser.ast.expr.InlineCastExpr;
++import org.mvel3.parser.ast.expr.ListCreationLiteralExpression;
++import org.mvel3.parser.ast.expr.ListCreationLiteralExpressionElement;
++import org.mvel3.parser.ast.expr.MapCreationLiteralExpression;
++import org.mvel3.parser.ast.expr.MapCreationLiteralExpressionKeyValuePair;
++import org.mvel3.parser.ast.expr.ModifyStatement;
++import org.mvel3.parser.ast.expr.NullSafeFieldAccessExpr;
++import org.mvel3.parser.ast.expr.NullSafeMethodCallExpr;
++import org.mvel3.parser.ast.expr.RuleBody;
++import org.mvel3.parser.ast.expr.RuleConsequence;
++import org.mvel3.parser.ast.expr.RuleDeclaration;
++import org.mvel3.parser.ast.expr.RuleJoinedPatterns;
++import org.mvel3.parser.ast.expr.RuleItem;
++import org.mvel3.parser.ast.expr.RulePattern;
++import org.mvel3.parser.ast.expr.OOPathChunk;
++import org.mvel3.parser.ast.expr.OOPathExpr;
++import org.mvel3.parser.ast.expr.PointFreeExpr;
++import org.mvel3.parser.ast.expr.TemporalChunkExpr;
++import org.mvel3.parser.ast.expr.TemporalLiteralChunkExpr;
++import org.mvel3.parser.ast.expr.TemporalLiteralExpr;
++import org.mvel3.parser.ast.expr.TemporalLiteralInfiniteChunkExpr;
++import org.mvel3.parser.ast.expr.CompactWithExpression;
++import org.mvel3.parser.ast.expr.WithStatement;
++import static com.github.javaparser.ast.Node.Parsedness.UNPARSABLE;
++import static com.github.javaparser.utils.PositionUtils.sortByBeginPosition;
++import static com.github.javaparser.utils.Utils.*;
++import static java.util.Comparator.comparingInt;
++import static java.util.stream.Collectors.joining;
+ 
+ /**
+  * Outputs the AST as formatted Java source code.
+@@ -57,7 +85,7 @@ import com.github.javaparser.printer.configuration.PrettyPrinterConfiguration;
+ @Deprecated
+ public class PrettyPrintVisitor implements VoidVisitor<Void> {
+ 
+-	private static Pattern RTRIM = Pattern.compile("\\s+$");
++    private static Pattern RTRIM = Pattern.compile("\\s+$");
+ 
+     protected PrettyPrinterConfiguration configuration;
+ 
+@@ -305,7 +333,7 @@ public class PrettyPrintVisitor implements VoidVisitor<Void> {
+                 }
+             }
+         }
+-        if(!n.getPermittedTypes().isEmpty()){
++        if (!n.getPermittedTypes().isEmpty()) {
+             printer.print(" permits ");
+             for (final Iterator<ClassOrInterfaceType> i = n.getPermittedTypes().iterator(); i.hasNext(); ) {
+                 final ClassOrInterfaceType c = i.next();
+@@ -402,7 +430,7 @@ public class PrettyPrintVisitor implements VoidVisitor<Void> {
+                     printer.println(line);
+                 }
+             }
+-            printer.println(" "+n.getFooter());
++            printer.println(" " + n.getFooter());
+         }
+     }
+ 
+@@ -686,6 +714,385 @@ public class PrettyPrintVisitor implements VoidVisitor<Void> {
+         n.getExpression().accept(this, arg);
+     }
+ 
++    @Override
++    public void visit(final InlineCastExpr n, final Void arg) {
++        printOrphanCommentsBeforeThisChildNode(n);
++        printComment(n.getComment(), arg);
++        n.getExpression().accept(this, arg);
++        printer.print("#");
++        n.getType().accept(this, arg);
++        printer.print("#");
++    }
++
++    @Override
++    public void visit(final FullyQualifiedInlineCastExpr n, final Void arg) {
++        printOrphanCommentsBeforeThisChildNode(n);
++        printComment(n.getComment(), arg);
++        n.getExpression().accept(this, arg);
++        printer.print("#");
++        n.getType().accept(this, arg);
++        printer.print("#");
++    }
++
++    @Override
++    public void visit(final HalfBinaryExpr n, final Void arg) {
++        printOrphanCommentsBeforeThisChildNode(n);
++        printComment(n.getComment(), arg);
++        printer.print(n.getOperator().asString());
++        printer.print(" ");
++        n.getRight().accept(this, arg);
++    }
++
++    @Override
++    public void visit(final HalfPointFreeExpr n, final Void arg) {
++        printOrphanCommentsBeforeThisChildNode(n);
++        printComment(n.getComment(), arg);
++        if (n.isNegated()) {
++            printer.print("not ");
++        }
++        n.getOperator().accept(this, arg);
++        if (n.getArg1() != null) {
++            printer.print("[");
++            n.getArg1().accept(this, arg);
++            if (n.getArg2() != null) {
++                printer.print(",");
++                n.getArg2().accept(this, arg);
++            }
++            if (n.getArg3() != null) {
++                printer.print(",");
++                n.getArg3().accept(this, arg);
++            }
++            if (n.getArg4() != null) {
++                printer.print(",");
++                n.getArg4().accept(this, arg);
++            }
++            printer.print("]");
++        }
++        printer.print(" ");
++        NodeList<Expression> rightExprs = n.getRight();
++        if (rightExprs.size() == 1) {
++            rightExprs.get(0).accept(this, arg);
++        } else {
++            printer.print("(");
++            rightExprs.get(0).accept(this, arg);
++            for (int i = 1; i < rightExprs.size(); i++) {
++                printer.print(", ");
++                rightExprs.get(i).accept(this, arg);
++            }
++            printer.print(")");
++        }
++    }
++
++    @Override
++    public void visit(final PointFreeExpr n, final Void arg) {
++        printOrphanCommentsBeforeThisChildNode(n);
++        printComment(n.getComment(), arg);
++        n.getLeft().accept(this, arg);
++        if (n.isNegated()) {
++            printer.print(" not");
++        }
++        printer.print(" ");
++        n.getOperator().accept(this, arg);
++        if (n.getArg1() != null) {
++            printer.print("[");
++            n.getArg1().accept(this, arg);
++            if (n.getArg2() != null) {
++                printer.print(",");
++                n.getArg2().accept(this, arg);
++            }
++            if (n.getArg3() != null) {
++                printer.print(",");
++                n.getArg3().accept(this, arg);
++            }
++            if (n.getArg4() != null) {
++                printer.print(",");
++                n.getArg4().accept(this, arg);
++            }
++            printer.print("]");
++        }
++        printer.print(" ");
++        NodeList<Expression> rightExprs = n.getRight();
++        if (rightExprs.size() == 1) {
++            rightExprs.get(0).accept(this, arg);
++        } else {
++            printer.print("(");
++            rightExprs.get(0).accept(this, arg);
++            for (int i = 1; i < rightExprs.size(); i++) {
++                printer.print(", ");
++                rightExprs.get(i).accept(this, arg);
++            }
++            printer.print(")");
++        }
++    }
++
++    @Override
++    public void visit(final ListCreationLiteralExpression n, final Void arg) {
++        printOrphanCommentsBeforeThisChildNode(n);
++        printComment(n.getComment(), arg);
++        printer.print("[");
++        for (int i = 0; i < n.getExpressions().size(); i++) {
++            if (i > 0) {
++                printer.print(", ");
++            }
++            n.getExpressions().get(i).accept(this, arg);
++        }
++        printer.print("]");
++    }
++
++    @Override
++    public void visit(final ListCreationLiteralExpressionElement n, final Void arg) {
++        printOrphanCommentsBeforeThisChildNode(n);
++        printComment(n.getComment(), arg);
++        n.getValue().accept(this, arg);
++    }
++
++    @Override
++    public void visit(final MapCreationLiteralExpression n, final Void arg) {
++        printOrphanCommentsBeforeThisChildNode(n);
++        printComment(n.getComment(), arg);
++        printer.print("{");
++        for (int i = 0; i < n.getExpressions().size(); i++) {
++            if (i > 0) {
++                printer.print(", ");
++            }
++            n.getExpressions().get(i).accept(this, arg);
++        }
++        printer.print("}");
++    }
++
++    @Override
++    public void visit(final MapCreationLiteralExpressionKeyValuePair n, final Void arg) {
++        printOrphanCommentsBeforeThisChildNode(n);
++        printComment(n.getComment(), arg);
++        n.getKey().accept(this, arg);
++        printer.print(" : ");
++        n.getValue().accept(this, arg);
++    }
++
++    @Override
++    public void visit(final NullSafeFieldAccessExpr n, final Void arg) {
++        printOrphanCommentsBeforeThisChildNode(n);
++        printComment(n.getComment(), arg);
++        n.getScope().accept(this, arg);
++        printer.print("!.");
++        n.getName().accept(this, arg);
++    }
++
++    @Override
++    public void visit(final NullSafeMethodCallExpr n, final Void arg) {
++        printOrphanCommentsBeforeThisChildNode(n);
++        printComment(n.getComment(), arg);
++        n.getScope().ifPresent(scope -> {
++            scope.accept(this, arg);
++            printer.print("!.");
++        });
++        printTypeArgs(n, arg);
++        n.getName().accept(this, arg);
++        printArguments(n.getArguments(), arg);
++    }
++
++    @Override
++    public void visit(final OOPathExpr n, final Void arg) {
++        printOrphanCommentsBeforeThisChildNode(n);
++        printComment(n.getComment(), arg);
++        for (OOPathChunk chunk : n.getChunks()) {
++            chunk.accept(this, arg);
++        }
++    }
++
++    @Override
++    public void visit(final RuleDeclaration n, final Void arg) {
++        printOrphanCommentsBeforeThisChildNode(n);
++        printComment(n.getComment(), arg);
++        printMemberAnnotations(n.getAnnotations(), arg);
++        printModifiers(n.getModifiers());
++        printer.print("rule ");
++        n.getName().accept(this, arg);
++        printer.println(" {");
++        printer.indent();
++        n.getRuleBody().accept(this, arg);
++        printer.unindent();
++        printOrphanCommentsEnding(n);
++        printer.println("}");
++    }
++
++    @Override
++    public void visit(final RuleBody n, final Void arg) {
++        printOrphanCommentsBeforeThisChildNode(n);
++        printComment(n.getComment(), arg);
++        NodeList<RuleItem> items = n.getItems();
++        for (int i = 0; i < items.size(); i++) {
++            if (i > 0) {
++                printer.println();
++            }
++            items.get(i).accept(this, arg);
++        }
++        if (!items.isEmpty()) {
++            printer.println();
++        }
++    }
++
++    @Override
++    public void visit(final RulePattern n, final Void arg) {
++        printOrphanCommentsBeforeThisChildNode(n);
++        printComment(n.getComment(), arg);
++        n.getType().accept(this, arg);
++        printer.print(" ");
++        n.getBind().accept(this, arg);
++        printer.print(" : ");
++        n.getExpr().accept(this, arg);
++    }
++
++    @Override
++    public void visit(final RuleJoinedPatterns n, final Void arg) {
++        printOrphanCommentsBeforeThisChildNode(n);
++        printComment(n.getComment(), arg);
++        printer.print(n.getType().name());
++        printer.print(" (");
++        for (int i = 0; i < n.getItems().size(); i++) {
++            if (i > 0) {
++                printer.print(", ");
++            }
++            n.getItems().get(i).accept(this, arg);
++        }
++        printer.print(")");
++    }
++
++    @Override
++    public void visit(final RuleConsequence n, final Void arg) {
++        printOrphanCommentsBeforeThisChildNode(n);
++        printComment(n.getComment(), arg);
++        printer.print("do ");
++        n.getStatement().accept(this, arg);
++    }
++
++    @Override
++    public void visit(final OOPathChunk n, final Void arg) {
++        printOrphanCommentsBeforeThisChildNode(n);
++        printComment(n.getComment(), arg);
++        if (n.isSingleValue()) {
++            printer.print(".");
++        } else {
++            if (n.isPassive()) {
++                printer.print("?");
++            }
++            printer.print("/");
++        }
++        n.getField().accept(this, arg);
++        n.getInlineCast().ifPresent(inlineCast -> {
++            printer.print("#");
++            inlineCast.accept(this, arg);
++        });
++        List<DrlxExpression> conditions = n.getConditions();
++        if (!conditions.isEmpty()) {
++            printer.print("[");
++            for (int i = 0; i < conditions.size(); i++) {
++                conditions.get(i).accept(this, arg);
++                if (i < conditions.size() - 1) {
++                    printer.print(",");
++                }
++            }
++            printer.print("]");
++        }
++    }
++
++    @Override
++    public void visit(final TemporalLiteralExpr n, final Void arg) {
++        printOrphanCommentsBeforeThisChildNode(n);
++        printComment(n.getComment(), arg);
++        for (TemporalChunkExpr chunk : n.getChunks()) {
++            chunk.accept(this, arg);
++        }
++    }
++
++    @Override
++    public void visit(final TemporalLiteralChunkExpr n, final Void arg) {
++        printOrphanCommentsBeforeThisChildNode(n);
++        printComment(n.getComment(), arg);
++        printer.print(Integer.toString(n.getValue()));
++        switch(n.getTimeUnit()) {
++            case MILLISECONDS:
++                printer.print("ms");
++                break;
++            case SECONDS:
++                printer.print("s");
++                break;
++            case MINUTES:
++                printer.print("m");
++                break;
++            case HOURS:
++                printer.print("h");
++                break;
++            case DAYS:
++                printer.print("d");
++                break;
++            default:
++                break;
++        }
++    }
++
++    @Override
++    public void visit(final TemporalLiteralInfiniteChunkExpr n, final Void arg) {
++        printOrphanCommentsBeforeThisChildNode(n);
++        printComment(n.getComment(), arg);
++        printer.print("*");
++    }
++
++    @Override
++    public void visit(AbstractContextStatement<?, ?> n, Void arg) {
++        // no-op, handle in subclasses
++    }
++
++    @Override
++    public void visit(final ModifyStatement n, final Void arg) {
++        printOrphanCommentsBeforeThisChildNode(n);
++        printComment(n.getComment(), arg);
++        printer.print("modify (");
++        visitContextStatement(n, arg);
++    }
++
++    @Override
++    public void visit(final WithStatement n, final Void arg) {
++        printOrphanCommentsBeforeThisChildNode(n);
++        printComment(n.getComment(), arg);
++        printer.print("with (");
++        visitContextStatement(n, arg);
++    }
++
++    @Override
++    public void visit(final CompactWithExpression n, final Void arg) {
++        printOrphanCommentsBeforeThisChildNode(n);
++        printComment(n.getComment(), arg);
++        n.getTarget().accept(this, arg);
++        printer.print("{");
++        for (int i = 0; i < n.getAssignments().size(); i++) {
++            n.getAssignments().get(i).accept(this, arg);
++            if (i < n.getAssignments().size() - 1) {
++                printer.print(", ");
++            }
++        }
++        printer.print("}");
++    }
++
++    private void visitContextStatement(AbstractContextStatement<?, ?> contextExpression, Void arg) {
++        if (contextExpression.getTarget() != null) {
++            contextExpression.getTarget().accept(this, arg);
++        }
++        printer.print(") { ");
++        boolean first = true;
++        for (com.github.javaparser.ast.stmt.Statement stmt : contextExpression.getExpressions()) {
++            if (!first) {
++                printer.print("; ");
++            }
++            first = false;
++            stmt.accept(this, arg);
++        }
++        if (!contextExpression.getExpressions().isEmpty()) {
++            printer.print(";");
++        }
++        printer.print(" }");
++    }
++
+     @Override
+     public void visit(final ClassExpr n, final Void arg) {
+         printOrphanCommentsBeforeThisChildNode(n);
+@@ -760,6 +1167,43 @@ public class PrettyPrintVisitor implements VoidVisitor<Void> {
+         printer.print(n.getValue());
+     }
+ 
++    @Override
++    public void visit(final BigDecimalLiteralExpr n, final Void arg) {
++        printOrphanCommentsBeforeThisChildNode(n);
++        printComment(n.getComment(), arg);
++        printer.print(n.getValue());
++        printer.print("B");
++    }
++
++    @Override
++    public void visit(final BigIntegerLiteralExpr n, final Void arg) {
++        printOrphanCommentsBeforeThisChildNode(n);
++        printComment(n.getComment(), arg);
++        printer.print(n.getValue());
++        printer.print("I");
++    }
++
++    @Override
++    public void visit(final DrlNameExpr n, final Void arg) {
++        printOrphanCommentsBeforeThisChildNode(n);
++        printComment(n.getComment(), arg);
++        for (int i = 0; i < n.getBackReferencesCount(); i++) {
++            printer.print("../");
++        }
++        n.getName().accept(this, arg);
++    }
++
++    @Override
++    public void visit(final DrlxExpression n, final Void arg) {
++        printOrphanCommentsBeforeThisChildNode(n);
++        printComment(n.getComment(), arg);
++        if (n.getBind() != null) {
++            n.getBind().accept(this, arg);
++            printer.print(" : ");
++        }
++        n.getExpr().accept(this, arg);
++    }
++
+     @Override
+     public void visit(final IntegerLiteralExpr n, final Void arg) {
+         printOrphanCommentsBeforeThisChildNode(n);
+@@ -1309,9 +1753,10 @@ public class PrettyPrintVisitor implements VoidVisitor<Void> {
+         printer.println(" {");
+         printer.indent();
+         if (n.getEntries().isNonEmpty()) {
+-            final boolean alignVertically = // Either we hit the constant amount limit in the configurations, or...
+-            n.getEntries().size() > configuration.getMaxEnumConstantsToAlignHorizontally() || // any of the constants has a comment.
+-            n.getEntries().stream().anyMatch(e -> e.getComment().isPresent());
++            final boolean // Either we hit the constant amount limit in the configurations, or...
++            // Either we hit the constant amount limit in the configurations, or...
++            // any of the constants has a comment.
++            alignVertically = n.getEntries().size() > configuration.getMaxEnumConstantsToAlignHorizontally() || n.getEntries().stream().anyMatch(e -> e.getComment().isPresent());
+             printer.println();
+             for (final Iterator<EnumConstantDeclaration> i = n.getEntries().iterator(); i.hasNext(); ) {
+                 final EnumConstantDeclaration e = i.next();

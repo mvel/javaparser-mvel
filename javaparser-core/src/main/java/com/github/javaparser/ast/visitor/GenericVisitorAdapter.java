@@ -30,6 +30,34 @@ import com.github.javaparser.ast.expr.*;
 import com.github.javaparser.ast.modules.*;
 import com.github.javaparser.ast.stmt.*;
 import com.github.javaparser.ast.type.*;
+import org.mvel3.parser.ast.expr.InlineCastExpr;
+import org.mvel3.parser.ast.expr.BigDecimalLiteralExpr;
+import org.mvel3.parser.ast.expr.BigIntegerLiteralExpr;
+import org.mvel3.parser.ast.expr.DrlNameExpr;
+import org.mvel3.parser.ast.expr.DrlxExpression;
+import org.mvel3.parser.ast.expr.FullyQualifiedInlineCastExpr;
+import org.mvel3.parser.ast.expr.HalfBinaryExpr;
+import org.mvel3.parser.ast.expr.HalfPointFreeExpr;
+import org.mvel3.parser.ast.expr.PointFreeExpr;
+import org.mvel3.parser.ast.expr.ListCreationLiteralExpressionElement;
+import org.mvel3.parser.ast.expr.ListCreationLiteralExpression;
+import org.mvel3.parser.ast.expr.MapCreationLiteralExpressionKeyValuePair;
+import org.mvel3.parser.ast.expr.MapCreationLiteralExpression;
+import org.mvel3.parser.ast.expr.NullSafeFieldAccessExpr;
+import org.mvel3.parser.ast.expr.NullSafeMethodCallExpr;
+import org.mvel3.parser.ast.expr.TemporalLiteralChunkExpr;
+import org.mvel3.parser.ast.expr.TemporalLiteralExpr;
+import org.mvel3.parser.ast.expr.TemporalLiteralInfiniteChunkExpr;
+import org.mvel3.parser.ast.expr.ModifyStatement;
+import org.mvel3.parser.ast.expr.WithStatement;
+import org.mvel3.parser.ast.expr.CompactWithExpression;
+import org.mvel3.parser.ast.expr.OOPathChunk;
+import org.mvel3.parser.ast.expr.OOPathExpr;
+import org.mvel3.parser.ast.expr.RuleBody;
+import org.mvel3.parser.ast.expr.RuleConsequence;
+import org.mvel3.parser.ast.expr.RuleDeclaration;
+import org.mvel3.parser.ast.expr.RuleJoinedPatterns;
+import org.mvel3.parser.ast.expr.RulePattern;
 
 /**
  * A visitor that has a return value (R), and has a default implementation for all its visit
@@ -45,23 +73,28 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         {
             result = n.getMembers().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getModifiers().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getName().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getAnnotations().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -71,27 +104,33 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         if (n.getDefaultValue().isPresent()) {
             result = n.getDefaultValue().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getModifiers().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getName().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getType().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getAnnotations().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -101,15 +140,18 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         {
             result = n.getIndex().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getName().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -119,19 +161,23 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         {
             result = n.getElementType().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getInitializer().isPresent()) {
             result = n.getInitializer().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getLevels().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -141,11 +187,13 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         {
             result = n.getValues().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -155,15 +203,18 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         {
             result = n.getCheck().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getMessage().isPresent()) {
             result = n.getMessage().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -173,15 +224,18 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         {
             result = n.getTarget().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getValue().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -191,15 +245,18 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         {
             result = n.getLeft().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getRight().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -209,11 +266,13 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         {
             result = n.getStatements().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -223,7 +282,8 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -233,11 +293,13 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         if (n.getLabel().isPresent()) {
             result = n.getLabel().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -247,15 +309,18 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         {
             result = n.getExpression().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getType().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -265,15 +330,18 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         {
             result = n.getBody().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getParameter().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -283,7 +351,8 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -293,11 +362,13 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         {
             result = n.getType().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -307,39 +378,48 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         {
             result = n.getExtendedTypes().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getImplementedTypes().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getPermittedTypes().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getTypeParameters().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getMembers().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getModifiers().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getName().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getAnnotations().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -349,23 +429,28 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         {
             result = n.getName().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getScope().isPresent()) {
             result = n.getScope().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getTypeArguments().isPresent()) {
             result = n.getTypeArguments().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getAnnotations().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -375,23 +460,28 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         {
             result = n.getImports().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getModule().isPresent()) {
             result = n.getModule().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getPackageDeclaration().isPresent()) {
             result = n.getPackageDeclaration().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getTypes().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -401,19 +491,23 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         {
             result = n.getCondition().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getElseExpr().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getThenExpr().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -423,39 +517,48 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         {
             result = n.getBody().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getModifiers().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getName().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getParameters().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getReceiverParameter().isPresent()) {
             result = n.getReceiverParameter().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getThrownExceptions().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getTypeParameters().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getAnnotations().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -465,11 +568,13 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         if (n.getLabel().isPresent()) {
             result = n.getLabel().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -479,15 +584,18 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         {
             result = n.getBody().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getCondition().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -497,7 +605,8 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -507,7 +616,8 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -517,11 +627,13 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         {
             result = n.getInner().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -531,23 +643,28 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         {
             result = n.getArguments().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getClassBody().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getName().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getAnnotations().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -557,31 +674,38 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         {
             result = n.getEntries().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getImplementedTypes().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getMembers().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getModifiers().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getName().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getAnnotations().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -591,19 +715,23 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         {
             result = n.getArguments().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getExpression().isPresent()) {
             result = n.getExpression().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getTypeArguments().isPresent()) {
             result = n.getTypeArguments().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -613,11 +741,13 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         {
             result = n.getExpression().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -627,19 +757,23 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         {
             result = n.getName().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getScope().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getTypeArguments().isPresent()) {
             result = n.getTypeArguments().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -649,19 +783,23 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         {
             result = n.getModifiers().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getVariables().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getAnnotations().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -671,19 +809,23 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         {
             result = n.getBody().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getIterable().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getVariable().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -693,23 +835,28 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         {
             result = n.getBody().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getCompare().isPresent()) {
             result = n.getCompare().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getInitialization().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getUpdate().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -719,19 +866,23 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         {
             result = n.getCondition().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getElseStmt().isPresent()) {
             result = n.getElseStmt().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getThenStmt().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -741,15 +892,18 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         {
             result = n.getBody().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getAnnotations().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -759,19 +913,23 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         {
             result = n.getExpression().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getPattern().isPresent()) {
             result = n.getPattern().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getType().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -781,7 +939,8 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -791,7 +950,8 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -801,15 +961,18 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         {
             result = n.getLabel().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getStatement().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -819,7 +982,8 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -829,11 +993,13 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         {
             result = n.getName().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -843,15 +1009,18 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         {
             result = n.getName().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getValue().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -861,23 +1030,28 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         {
             result = n.getArguments().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getName().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getScope().isPresent()) {
             result = n.getScope().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getTypeArguments().isPresent()) {
             result = n.getTypeArguments().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -887,43 +1061,53 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         if (n.getBody().isPresent()) {
             result = n.getBody().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getType().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getModifiers().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getName().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getParameters().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getReceiverParameter().isPresent()) {
             result = n.getReceiverParameter().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getThrownExceptions().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getTypeParameters().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getAnnotations().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -933,11 +1117,13 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         {
             result = n.getName().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -947,15 +1133,18 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         {
             result = n.getPairs().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getName().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -965,7 +1154,8 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -975,27 +1165,33 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         if (n.getAnonymousClassBody().isPresent()) {
             result = n.getAnonymousClassBody().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getArguments().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getScope().isPresent()) {
             result = n.getScope().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getType().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getTypeArguments().isPresent()) {
             result = n.getTypeArguments().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -1005,15 +1201,18 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         {
             result = n.getAnnotations().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getName().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -1023,27 +1222,33 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         {
             result = n.getAnnotations().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getModifiers().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getName().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getType().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getVarArgsAnnotations().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -1053,11 +1258,13 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         {
             result = n.getAnnotations().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -1067,11 +1274,13 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         if (n.getQualifier().isPresent()) {
             result = n.getQualifier().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -1081,7 +1290,8 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -1091,15 +1301,18 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         {
             result = n.getComponentType().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getAnnotations().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -1109,15 +1322,18 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         {
             result = n.getAnnotations().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getDimension().isPresent()) {
             result = n.getDimension().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -1127,15 +1343,18 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         {
             result = n.getElements().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getAnnotations().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -1145,15 +1364,18 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         {
             result = n.getElements().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getAnnotations().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -1163,11 +1385,13 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         if (n.getExpression().isPresent()) {
             result = n.getExpression().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -1177,15 +1401,18 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         {
             result = n.getMemberValue().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getName().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -1195,7 +1422,8 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -1205,11 +1433,13 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         if (n.getTypeName().isPresent()) {
             result = n.getTypeName().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -1219,19 +1449,23 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         if (n.getGuard().isPresent()) {
             result = n.getGuard().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getLabels().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getStatements().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -1241,15 +1475,18 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         {
             result = n.getEntries().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getSelector().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -1259,15 +1496,18 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         {
             result = n.getBody().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getExpression().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -1277,11 +1517,13 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         if (n.getTypeName().isPresent()) {
             result = n.getTypeName().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -1291,11 +1533,13 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         {
             result = n.getExpression().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -1305,23 +1549,28 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         {
             result = n.getCatchClauses().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getFinallyBlock().isPresent()) {
             result = n.getFinallyBlock().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getResources().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getTryBlock().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -1331,11 +1580,13 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         {
             result = n.getClassDeclaration().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -1345,11 +1596,13 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         {
             result = n.getRecordDeclaration().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -1359,19 +1612,23 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         {
             result = n.getName().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getTypeBound().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getAnnotations().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -1381,11 +1638,13 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         {
             result = n.getExpression().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -1395,11 +1654,13 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         {
             result = n.getAnnotations().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -1409,19 +1670,23 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         {
             result = n.getAnnotations().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getModifiers().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getVariables().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -1431,19 +1696,23 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         if (n.getInitializer().isPresent()) {
             result = n.getInitializer().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getName().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getType().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -1453,11 +1722,13 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         {
             result = n.getAnnotations().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -1467,15 +1738,18 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         {
             result = n.getBody().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getCondition().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -1485,19 +1759,23 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         if (n.getExtendedType().isPresent()) {
             result = n.getExtendedType().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getSuperType().isPresent()) {
             result = n.getSuperType().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getAnnotations().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -1507,15 +1785,18 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         {
             result = n.getBody().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getParameters().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -1525,15 +1806,18 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         {
             result = n.getScope().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getTypeArguments().isPresent()) {
             result = n.getTypeArguments().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -1543,11 +1827,13 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         {
             result = n.getType().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -1557,11 +1843,13 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         {
             result = n.getName().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -1571,7 +1859,8 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -1581,7 +1870,8 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -1602,19 +1892,23 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         {
             result = n.getAnnotations().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getDirectives().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getName().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -1624,15 +1918,18 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         {
             result = n.getModifiers().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getName().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -1642,15 +1939,18 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         {
             result = n.getModuleNames().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getName().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -1660,15 +1960,18 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         {
             result = n.getName().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getWith().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -1678,11 +1981,13 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         {
             result = n.getName().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -1692,15 +1997,18 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         {
             result = n.getModuleNames().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getName().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -1710,7 +2018,8 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -1720,19 +2029,23 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         {
             result = n.getAnnotations().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getName().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getType().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -1742,11 +2055,13 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         {
             result = n.getAnnotations().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -1756,7 +2071,8 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -1766,15 +2082,18 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         {
             result = n.getEntries().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getSelector().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -1784,11 +2103,13 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         {
             result = n.getExpression().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -1798,7 +2119,8 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -1808,19 +2130,23 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         {
             result = n.getModifiers().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getName().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getType().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -1830,39 +2156,48 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         {
             result = n.getImplementedTypes().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getParameters().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getReceiverParameter().isPresent()) {
             result = n.getReceiverParameter().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getTypeParameters().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getMembers().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getModifiers().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getName().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getAnnotations().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -1872,31 +2207,38 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         {
             result = n.getBody().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getModifiers().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getName().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getThrownExceptions().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getTypeParameters().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getAnnotations().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -1906,19 +2248,23 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         {
             result = n.getModifiers().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getPatternList().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         {
             result = n.getType().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -1928,11 +2274,13 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         {
             result = n.getModifiers().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
         }
         return null;
     }
@@ -1942,7 +2290,575 @@ public abstract class GenericVisitorAdapter<R, A> implements GenericVisitor<R, A
         R result;
         if (n.getComment().isPresent()) {
             result = n.getComment().get().accept(this, arg);
-            if (result != null) return result;
+            if (result != null)
+                return result;
+        }
+        return null;
+    }
+
+    @Override
+    public R visit(final InlineCastExpr n, final A arg) {
+        R result;
+        {
+            result = n.getExpression().accept(this, arg);
+            if (result != null)
+                return result;
+        }
+        {
+            result = n.getType().accept(this, arg);
+            if (result != null)
+                return result;
+        }
+        if (n.getComment().isPresent()) {
+            result = n.getComment().get().accept(this, arg);
+            if (result != null)
+                return result;
+        }
+        return null;
+    }
+
+    @Override
+    public R visit(final BigDecimalLiteralExpr n, final A arg) {
+        R result;
+        if (n.getComment().isPresent()) {
+            result = n.getComment().get().accept(this, arg);
+            if (result != null)
+                return result;
+        }
+        return null;
+    }
+
+    @Override
+    public R visit(final BigIntegerLiteralExpr n, final A arg) {
+        R result;
+        if (n.getComment().isPresent()) {
+            result = n.getComment().get().accept(this, arg);
+            if (result != null)
+                return result;
+        }
+        return null;
+    }
+
+    @Override
+    public R visit(final DrlNameExpr n, final A arg) {
+        R result;
+        {
+            result = n.getName().accept(this, arg);
+            if (result != null)
+                return result;
+        }
+        if (n.getComment().isPresent()) {
+            result = n.getComment().get().accept(this, arg);
+            if (result != null)
+                return result;
+        }
+        return null;
+    }
+
+    @Override
+    public R visit(final DrlxExpression n, final A arg) {
+        R result;
+        {
+            result = n.getBind().accept(this, arg);
+            if (result != null)
+                return result;
+        }
+        {
+            result = n.getExpr().accept(this, arg);
+            if (result != null)
+                return result;
+        }
+        if (n.getComment().isPresent()) {
+            result = n.getComment().get().accept(this, arg);
+            if (result != null)
+                return result;
+        }
+        return null;
+    }
+
+    @Override
+    public R visit(final FullyQualifiedInlineCastExpr n, final A arg) {
+        R result;
+        {
+            result = n.getExpression().accept(this, arg);
+            if (result != null)
+                return result;
+        }
+        {
+            result = n.getType().accept(this, arg);
+            if (result != null)
+                return result;
+        }
+        if (n.getComment().isPresent()) {
+            result = n.getComment().get().accept(this, arg);
+            if (result != null)
+                return result;
+        }
+        return null;
+    }
+
+    @Override
+    public R visit(final HalfBinaryExpr n, final A arg) {
+        R result;
+        {
+            result = n.getRight().accept(this, arg);
+            if (result != null)
+                return result;
+        }
+        if (n.getComment().isPresent()) {
+            result = n.getComment().get().accept(this, arg);
+            if (result != null)
+                return result;
+        }
+        return null;
+    }
+
+    @Override
+    public R visit(final HalfPointFreeExpr n, final A arg) {
+        R result;
+        {
+            result = n.getArg1().accept(this, arg);
+            if (result != null)
+                return result;
+        }
+        {
+            result = n.getArg2().accept(this, arg);
+            if (result != null)
+                return result;
+        }
+        {
+            result = n.getArg3().accept(this, arg);
+            if (result != null)
+                return result;
+        }
+        {
+            result = n.getArg4().accept(this, arg);
+            if (result != null)
+                return result;
+        }
+        {
+            result = n.getOperator().accept(this, arg);
+            if (result != null)
+                return result;
+        }
+        {
+            result = n.getRight().accept(this, arg);
+            if (result != null)
+                return result;
+        }
+        if (n.getComment().isPresent()) {
+            result = n.getComment().get().accept(this, arg);
+            if (result != null)
+                return result;
+        }
+        return null;
+    }
+
+    @Override
+    public R visit(final PointFreeExpr n, final A arg) {
+        R result;
+        {
+            result = n.getArg1().accept(this, arg);
+            if (result != null)
+                return result;
+        }
+        {
+            result = n.getArg2().accept(this, arg);
+            if (result != null)
+                return result;
+        }
+        {
+            result = n.getArg3().accept(this, arg);
+            if (result != null)
+                return result;
+        }
+        {
+            result = n.getArg4().accept(this, arg);
+            if (result != null)
+                return result;
+        }
+        {
+            result = n.getLeft().accept(this, arg);
+            if (result != null)
+                return result;
+        }
+        {
+            result = n.getOperator().accept(this, arg);
+            if (result != null)
+                return result;
+        }
+        {
+            result = n.getRight().accept(this, arg);
+            if (result != null)
+                return result;
+        }
+        if (n.getComment().isPresent()) {
+            result = n.getComment().get().accept(this, arg);
+            if (result != null)
+                return result;
+        }
+        return null;
+    }
+
+    @Override
+    public R visit(final ListCreationLiteralExpressionElement n, final A arg) {
+        R result;
+        {
+            result = n.getValue().accept(this, arg);
+            if (result != null)
+                return result;
+        }
+        if (n.getComment().isPresent()) {
+            result = n.getComment().get().accept(this, arg);
+            if (result != null)
+                return result;
+        }
+        return null;
+    }
+
+    @Override
+    public R visit(final ListCreationLiteralExpression n, final A arg) {
+        R result;
+        {
+            result = n.getExpressions().accept(this, arg);
+            if (result != null)
+                return result;
+        }
+        if (n.getComment().isPresent()) {
+            result = n.getComment().get().accept(this, arg);
+            if (result != null)
+                return result;
+        }
+        return null;
+    }
+
+    @Override
+    public R visit(final MapCreationLiteralExpressionKeyValuePair n, final A arg) {
+        R result;
+        {
+            result = n.getKey().accept(this, arg);
+            if (result != null)
+                return result;
+        }
+        {
+            result = n.getValue().accept(this, arg);
+            if (result != null)
+                return result;
+        }
+        if (n.getComment().isPresent()) {
+            result = n.getComment().get().accept(this, arg);
+            if (result != null)
+                return result;
+        }
+        return null;
+    }
+
+    @Override
+    public R visit(final MapCreationLiteralExpression n, final A arg) {
+        R result;
+        {
+            result = n.getExpressions().accept(this, arg);
+            if (result != null)
+                return result;
+        }
+        if (n.getComment().isPresent()) {
+            result = n.getComment().get().accept(this, arg);
+            if (result != null)
+                return result;
+        }
+        return null;
+    }
+
+    @Override
+    public R visit(final NullSafeFieldAccessExpr n, final A arg) {
+        R result;
+        {
+            result = n.getName().accept(this, arg);
+            if (result != null)
+                return result;
+        }
+        {
+            result = n.getScope().accept(this, arg);
+            if (result != null)
+                return result;
+        }
+        if (n.getTypeArguments().isPresent()) {
+            result = n.getTypeArguments().get().accept(this, arg);
+            if (result != null)
+                return result;
+        }
+        if (n.getComment().isPresent()) {
+            result = n.getComment().get().accept(this, arg);
+            if (result != null)
+                return result;
+        }
+        return null;
+    }
+
+    @Override
+    public R visit(final NullSafeMethodCallExpr n, final A arg) {
+        R result;
+        {
+            result = n.getArguments().accept(this, arg);
+            if (result != null)
+                return result;
+        }
+        {
+            result = n.getName().accept(this, arg);
+            if (result != null)
+                return result;
+        }
+        if (n.getScope().isPresent()) {
+            result = n.getScope().get().accept(this, arg);
+            if (result != null)
+                return result;
+        }
+        if (n.getTypeArguments().isPresent()) {
+            result = n.getTypeArguments().get().accept(this, arg);
+            if (result != null)
+                return result;
+        }
+        if (n.getComment().isPresent()) {
+            result = n.getComment().get().accept(this, arg);
+            if (result != null)
+                return result;
+        }
+        return null;
+    }
+
+    @Override
+    public R visit(final TemporalLiteralChunkExpr n, final A arg) {
+        R result;
+        if (n.getComment().isPresent()) {
+            result = n.getComment().get().accept(this, arg);
+            if (result != null)
+                return result;
+        }
+        return null;
+    }
+
+    @Override
+    public R visit(final TemporalLiteralExpr n, final A arg) {
+        R result;
+        {
+            result = n.getChunks().accept(this, arg);
+            if (result != null)
+                return result;
+        }
+        if (n.getComment().isPresent()) {
+            result = n.getComment().get().accept(this, arg);
+            if (result != null)
+                return result;
+        }
+        return null;
+    }
+
+    @Override
+    public R visit(final TemporalLiteralInfiniteChunkExpr n, final A arg) {
+        R result;
+        if (n.getComment().isPresent()) {
+            result = n.getComment().get().accept(this, arg);
+            if (result != null)
+                return result;
+        }
+        return null;
+    }
+
+    @Override
+    public R visit(final ModifyStatement n, final A arg) {
+        R result;
+        {
+            result = n.getExpressions().accept(this, arg);
+            if (result != null)
+                return result;
+        }
+        {
+            result = n.getTarget().accept(this, arg);
+            if (result != null)
+                return result;
+        }
+        if (n.getComment().isPresent()) {
+            result = n.getComment().get().accept(this, arg);
+            if (result != null)
+                return result;
+        }
+        return null;
+    }
+
+    @Override
+    public R visit(final WithStatement n, final A arg) {
+        R result;
+        {
+            result = n.getExpressions().accept(this, arg);
+            if (result != null)
+                return result;
+        }
+        {
+            result = n.getTarget().accept(this, arg);
+            if (result != null)
+                return result;
+        }
+        if (n.getComment().isPresent()) {
+            result = n.getComment().get().accept(this, arg);
+            if (result != null)
+                return result;
+        }
+        return null;
+    }
+
+    @Override
+    public R visit(final CompactWithExpression n, final A arg) {
+        return null;
+    }
+
+    @Override
+    public R visit(final OOPathChunk n, final A arg) {
+        R result;
+        {
+            result = n.getCondition().accept(this, arg);
+            if (result != null)
+                return result;
+        }
+        {
+            result = n.getField().accept(this, arg);
+            if (result != null)
+                return result;
+        }
+        if (n.getInlineCast().isPresent()) {
+            result = n.getInlineCast().get().accept(this, arg);
+            if (result != null)
+                return result;
+        }
+        if (n.getComment().isPresent()) {
+            result = n.getComment().get().accept(this, arg);
+            if (result != null)
+                return result;
+        }
+        return null;
+    }
+
+    @Override
+    public R visit(final OOPathExpr n, final A arg) {
+        R result;
+        {
+            result = n.getChunks().accept(this, arg);
+            if (result != null)
+                return result;
+        }
+        if (n.getComment().isPresent()) {
+            result = n.getComment().get().accept(this, arg);
+            if (result != null)
+                return result;
+        }
+        return null;
+    }
+
+    @Override
+    public R visit(final RuleBody n, final A arg) {
+        R result;
+        {
+            result = n.getItems().accept(this, arg);
+            if (result != null)
+                return result;
+        }
+        if (n.getComment().isPresent()) {
+            result = n.getComment().get().accept(this, arg);
+            if (result != null)
+                return result;
+        }
+        return null;
+    }
+
+    @Override
+    public R visit(final RuleConsequence n, final A arg) {
+        R result;
+        {
+            result = n.getStatement().accept(this, arg);
+            if (result != null)
+                return result;
+        }
+        if (n.getComment().isPresent()) {
+            result = n.getComment().get().accept(this, arg);
+            if (result != null)
+                return result;
+        }
+        return null;
+    }
+
+    @Override
+    public R visit(final RuleDeclaration n, final A arg) {
+        R result;
+        {
+            result = n.getRuleBody().accept(this, arg);
+            if (result != null)
+                return result;
+        }
+        {
+            result = n.getMembers().accept(this, arg);
+            if (result != null)
+                return result;
+        }
+        {
+            result = n.getModifiers().accept(this, arg);
+            if (result != null)
+                return result;
+        }
+        {
+            result = n.getName().accept(this, arg);
+            if (result != null)
+                return result;
+        }
+        {
+            result = n.getAnnotations().accept(this, arg);
+            if (result != null)
+                return result;
+        }
+        if (n.getComment().isPresent()) {
+            result = n.getComment().get().accept(this, arg);
+            if (result != null)
+                return result;
+        }
+        return null;
+    }
+
+    @Override
+    public R visit(final RuleJoinedPatterns n, final A arg) {
+        R result;
+        {
+            result = n.getItems().accept(this, arg);
+            if (result != null)
+                return result;
+        }
+        if (n.getComment().isPresent()) {
+            result = n.getComment().get().accept(this, arg);
+            if (result != null)
+                return result;
+        }
+        return null;
+    }
+
+    @Override
+    public R visit(final RulePattern n, final A arg) {
+        R result;
+        {
+            result = n.getBind().accept(this, arg);
+            if (result != null)
+                return result;
+        }
+        {
+            result = n.getExpr().accept(this, arg);
+            if (result != null)
+                return result;
+        }
+        {
+            result = n.getType().accept(this, arg);
+            if (result != null)
+                return result;
+        }
+        if (n.getComment().isPresent()) {
+            result = n.getComment().get().accept(this, arg);
+            if (result != null)
+                return result;
         }
         return null;
     }

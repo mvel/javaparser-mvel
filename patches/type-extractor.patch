@@ -1,0 +1,254 @@
+diff --git a/javaparser-symbol-solver-core/src/main/java/com/github/javaparser/symbolsolver/javaparsermodel/TypeExtractor.java b/javaparser-symbol-solver-core/src/main/java/com/github/javaparser/symbolsolver/javaparsermodel/TypeExtractor.java
+index 54528547d..13d864158 100644
+--- a/javaparser-symbol-solver-core/src/main/java/com/github/javaparser/symbolsolver/javaparsermodel/TypeExtractor.java
++++ b/javaparser-symbol-solver-core/src/main/java/com/github/javaparser/symbolsolver/javaparsermodel/TypeExtractor.java
+@@ -25,7 +25,10 @@ import static com.github.javaparser.ast.expr.Expression.EXCLUDE_ENCLOSED_EXPR;
+ import static com.github.javaparser.ast.expr.Expression.IS_NOT_ENCLOSED_EXPR;
+ import static com.github.javaparser.resolution.Navigator.demandParentNode;
+ 
++import java.math.BigDecimal;
++import java.math.BigInteger;
+ import java.util.List;
++import java.util.Map;
+ import java.util.Optional;
+ import java.util.Set;
+ import java.util.stream.Collectors;
+@@ -61,11 +64,53 @@ import com.github.javaparser.symbolsolver.resolution.typeinference.LeastUpperBou
+ import com.github.javaparser.utils.Log;
+ import com.github.javaparser.utils.Pair;
+ import com.google.common.collect.ImmutableList;
++import org.mvel3.parser.ast.expr.BigDecimalLiteralExpr;
++import org.mvel3.parser.ast.expr.BigIntegerLiteralExpr;
++import org.mvel3.parser.ast.expr.DrlNameExpr;
++import org.mvel3.parser.ast.expr.DrlxExpression;
++import org.mvel3.parser.ast.expr.FullyQualifiedInlineCastExpr;
++import org.mvel3.parser.ast.expr.HalfBinaryExpr;
++import org.mvel3.parser.ast.expr.HalfPointFreeExpr;
++import org.mvel3.parser.ast.expr.InlineCastExpr;
++import org.mvel3.parser.ast.expr.PointFreeExpr;
++import org.mvel3.parser.ast.expr.ListCreationLiteralExpression;
++import org.mvel3.parser.ast.expr.AbstractContextStatement;
++import org.mvel3.parser.ast.expr.ListCreationLiteralExpressionElement;
++import org.mvel3.parser.ast.expr.MapCreationLiteralExpression;
++import org.mvel3.parser.ast.expr.MapCreationLiteralExpressionKeyValuePair;
++import org.mvel3.parser.ast.expr.ModifyStatement;
++import org.mvel3.parser.ast.expr.NullSafeFieldAccessExpr;
++import org.mvel3.parser.ast.expr.NullSafeMethodCallExpr;
++import org.mvel3.parser.ast.expr.OOPathChunk;
++import org.mvel3.parser.ast.expr.OOPathExpr;
++import org.mvel3.parser.ast.expr.RuleBody;
++import org.mvel3.parser.ast.expr.RuleConsequence;
++import org.mvel3.parser.ast.expr.RuleDeclaration;
++import org.mvel3.parser.ast.expr.RuleJoinedPatterns;
++import org.mvel3.parser.ast.expr.RulePattern;
++import org.mvel3.parser.ast.expr.TemporalLiteralChunkExpr;
++import org.mvel3.parser.ast.expr.TemporalLiteralExpr;
++import org.mvel3.parser.ast.expr.TemporalLiteralInfiniteChunkExpr;
++import org.mvel3.parser.ast.expr.CompactWithExpression;
++import org.mvel3.parser.ast.expr.WithStatement;
+ 
+ public class TypeExtractor extends DefaultVisitorAdapter {
+ 
+     private static final String JAVA_LANG_STRING = String.class.getCanonicalName();
++    private static final String JAVA_LANG_OBJECT = Object.class.getCanonicalName();
++    private static final String JAVA_MATH_BIG_DECIMAL = BigDecimal.class.getCanonicalName();
++    private static final String JAVA_MATH_BIG_INTEGER = BigInteger.class.getCanonicalName();
++    private static final String JAVA_UTIL_LIST = List.class.getCanonicalName();
++    private static final String JAVA_UTIL_MAP = Map.class.getCanonicalName();
++    private static final String JAVA_UTIL_MAP_ENTRY = Map.Entry.class.getCanonicalName();
++
+     private final ResolvedType stringReferenceType;
++    private final ResolvedType bigDecimalReferenceType;
++    private final ResolvedType bigIntegerReferenceType;
++    private final ResolvedType listReferenceType;
++    private final ResolvedType mapReferenceType;
++    private final ResolvedType mapEntryReferenceType;
++    private final ResolvedType objectReferenceType;
+ 
+     private TypeSolver typeSolver;
+     private JavaParserFacade facade;
+@@ -77,6 +122,12 @@ public class TypeExtractor extends DefaultVisitorAdapter {
+         // pre-calculate the String reference (optimization)
+         // consider a LazyType to avoid having to systematically declare a ReflectionTypeSolver
+         stringReferenceType = new LazyType(v -> new ReferenceTypeImpl(typeSolver.solveType(JAVA_LANG_STRING)));
++        bigDecimalReferenceType = new LazyType(v -> new ReferenceTypeImpl(typeSolver.solveType(JAVA_MATH_BIG_DECIMAL)));
++        bigIntegerReferenceType = new LazyType(v -> new ReferenceTypeImpl(typeSolver.solveType(JAVA_MATH_BIG_INTEGER)));
++        listReferenceType = new LazyType(v -> new ReferenceTypeImpl(typeSolver.solveType(JAVA_UTIL_LIST)));
++        mapReferenceType = new LazyType(v -> new ReferenceTypeImpl(typeSolver.solveType(JAVA_UTIL_MAP)));
++        mapEntryReferenceType = new LazyType(v -> new ReferenceTypeImpl(typeSolver.solveType(JAVA_UTIL_MAP_ENTRY)));
++        objectReferenceType = new LazyType(v -> new ReferenceTypeImpl(typeSolver.solveType(JAVA_LANG_OBJECT)));
+     }
+ 
+     @Override
+@@ -164,6 +215,137 @@ public class TypeExtractor extends DefaultVisitorAdapter {
+         return facade.convertToUsage(node.getType(), JavaParserFactory.getContext(node, typeSolver));
+     }
+ 
++    @Override
++    public ResolvedType visit(InlineCastExpr node, Boolean solveLambdas) {
++        return facade.convertToUsage(node.getType(), JavaParserFactory.getContext(node, typeSolver));
++    }
++
++    @Override
++    public ResolvedType visit(FullyQualifiedInlineCastExpr node, Boolean solveLambdas) {
++        return facade.convertToUsage(node.getType(), JavaParserFactory.getContext(node, typeSolver));
++    }
++
++    @Override
++    public ResolvedType visit(HalfBinaryExpr node, Boolean solveLambdas) {
++        return ResolvedPrimitiveType.BOOLEAN;
++    }
++
++    @Override
++    public ResolvedType visit(HalfPointFreeExpr node, Boolean solveLambdas) {
++        return ResolvedPrimitiveType.BOOLEAN;
++    }
++
++    @Override
++    public ResolvedType visit(PointFreeExpr node, Boolean solveLambdas) {
++        return ResolvedPrimitiveType.BOOLEAN;
++    }
++
++    @Override
++    public ResolvedType visit(ListCreationLiteralExpression node, Boolean solveLambdas) {
++        return listReferenceType;
++    }
++
++    @Override
++    public ResolvedType visit(ListCreationLiteralExpressionElement node, Boolean solveLambdas) {
++        return node.getValue().accept(this, solveLambdas);
++    }
++
++    @Override
++    public ResolvedType visit(MapCreationLiteralExpression node, Boolean solveLambdas) {
++        return mapReferenceType;
++    }
++
++    @Override
++    public ResolvedType visit(MapCreationLiteralExpressionKeyValuePair node, Boolean solveLambdas) {
++        return mapEntryReferenceType;
++    }
++
++    @Override
++    public ResolvedType visit(NullSafeFieldAccessExpr node, Boolean solveLambdas) {
++        Optional<Value> value = createSolver().solveSymbolAsValue(node.getName().getId(), node.getScope());
++        if (value.isPresent()) {
++            return value.get().getType();
++        }
++        throw new UnsolvedSymbolException(node.getName().getId());
++    }
++
++    @Override
++    public ResolvedType visit(NullSafeMethodCallExpr node, Boolean solveLambdas) {
++        return node.getScope()
++                .map(scope -> scope.accept(this, solveLambdas))
++                .orElseThrow(() -> new IllegalStateException("Null-safe method call without scope: " + node));
++    }
++
++    @Override
++    public ResolvedType visit(OOPathExpr node, Boolean solveLambdas) {
++        return objectReferenceType;
++    }
++
++    @Override
++    public ResolvedType visit(OOPathChunk node, Boolean solveLambdas) {
++        return objectReferenceType;
++    }
++
++    @Override
++    public ResolvedType visit(RuleDeclaration node, Boolean solveLambdas) {
++        return objectReferenceType;
++    }
++
++    @Override
++    public ResolvedType visit(RuleBody node, Boolean solveLambdas) {
++        return objectReferenceType;
++    }
++
++    @Override
++    public ResolvedType visit(RulePattern node, Boolean solveLambdas) {
++        return objectReferenceType;
++    }
++
++    @Override
++    public ResolvedType visit(RuleJoinedPatterns node, Boolean solveLambdas) {
++        return objectReferenceType;
++    }
++
++    @Override
++    public ResolvedType visit(RuleConsequence node, Boolean solveLambdas) {
++        return objectReferenceType;
++    }
++
++    @Override
++    public ResolvedType visit(TemporalLiteralExpr node, Boolean solveLambdas) {
++        return objectReferenceType;
++    }
++
++    @Override
++    public ResolvedType visit(TemporalLiteralChunkExpr node, Boolean solveLambdas) {
++        return ResolvedPrimitiveType.INT;
++    }
++
++    @Override
++    public ResolvedType visit(TemporalLiteralInfiniteChunkExpr node, Boolean solveLambdas) {
++        return objectReferenceType;
++    }
++
++    @Override
++    public ResolvedType visit(AbstractContextStatement<?, ?> node, Boolean solveLambdas) {
++        return ResolvedVoidType.INSTANCE;
++    }
++
++    @Override
++    public ResolvedType visit(ModifyStatement node, Boolean solveLambdas) {
++        return ResolvedVoidType.INSTANCE;
++    }
++
++    @Override
++    public ResolvedType visit(WithStatement node, Boolean solveLambdas) {
++        return ResolvedVoidType.INSTANCE;
++    }
++
++    @Override
++    public ResolvedType visit(CompactWithExpression node, Boolean solveLambdas) {
++        return node.getTarget().accept(this, solveLambdas);
++    }
++
+     @Override
+     public ResolvedType visit(ClassExpr node, Boolean solveLambdas) {
+         // This implementation does not regard the actual type argument of the ClassExpr.
+@@ -308,6 +490,16 @@ public class TypeExtractor extends DefaultVisitorAdapter {
+         return ResolvedPrimitiveType.DOUBLE;
+     }
+ 
++    @Override
++    public ResolvedType visit(BigIntegerLiteralExpr node, Boolean solveLambdas) {
++        return bigIntegerReferenceType;
++    }
++
++    @Override
++    public ResolvedType visit(BigDecimalLiteralExpr node, Boolean solveLambdas) {
++        return bigDecimalReferenceType;
++    }
++
+     @Override
+     public ResolvedType visit(BooleanLiteralExpr node, Boolean solveLambdas) {
+         return ResolvedPrimitiveType.BOOLEAN;
+@@ -339,6 +531,16 @@ public class TypeExtractor extends DefaultVisitorAdapter {
+         return value.get().getType();
+     }
+ 
++    @Override
++    public ResolvedType visit(DrlNameExpr node, Boolean solveLambdas) {
++        return visit((NameExpr) node, solveLambdas);
++    }
++
++    @Override
++    public ResolvedType visit(DrlxExpression node, Boolean solveLambdas) {
++        return node.getExpr().accept(this, solveLambdas);
++    }
++
+     @Override
+     public ResolvedType visit(TypeExpr node, Boolean solveLambdas) {
+         Log.trace("getType on type expr %s", ()-> node);

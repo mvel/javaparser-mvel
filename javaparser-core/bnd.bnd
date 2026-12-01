@@ -40,7 +40,9 @@ Bundle-SymbolicName: com.github.javaparser.javaparser-core
     com.github.javaparser.resolution.promotion, \
     com.github.javaparser.resolution.types, \
     com.github.javaparser.resolution.types.parametrization, \
-    com.github.javaparser.utils
+    com.github.javaparser.utils, \
+    org.mvel3.parser.ast.expr, \
+    org.mvel3.parser.ast.visitor
 
 # Don't use the project's version for the packages
 # We prefer not setting a version as we don't follow OSGi version semantics

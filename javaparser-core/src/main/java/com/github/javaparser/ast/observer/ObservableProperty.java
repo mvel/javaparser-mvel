@@ -34,13 +34,21 @@ import java.util.Optional;
  */
 @Generated("com.github.javaparser.generator.core.node.PropertyGenerator")
 public enum ObservableProperty {
+
     ANNOTATIONS(Type.MULTIPLE_REFERENCE),
     ANONYMOUS_CLASS_BODY(Type.MULTIPLE_REFERENCE),
+    ARG1(Type.SINGLE_REFERENCE),
+    ARG2(Type.SINGLE_REFERENCE),
+    ARG3(Type.SINGLE_REFERENCE),
+    ARG4(Type.SINGLE_REFERENCE),
     ARGUMENTS(Type.MULTIPLE_REFERENCE),
     ASTERISK(Type.SINGLE_ATTRIBUTE),
+    BACK_REFERENCES_COUNT(Type.SINGLE_ATTRIBUTE),
+    BIND(Type.SINGLE_REFERENCE),
     BODY(Type.SINGLE_REFERENCE),
     CATCH_CLAUSES(Type.MULTIPLE_REFERENCE),
     CHECK(Type.SINGLE_REFERENCE),
+    CHUNKS(Type.MULTIPLE_REFERENCE),
     CLASS_BODY(Type.MULTIPLE_REFERENCE),
     CLASS_DECLARATION(Type.SINGLE_REFERENCE),
     COMMENT(Type.SINGLE_REFERENCE),
@@ -59,9 +67,12 @@ public enum ObservableProperty {
     ELSE_STMT(Type.SINGLE_REFERENCE),
     ENCLOSING_PARAMETERS(Type.SINGLE_ATTRIBUTE),
     ENTRIES(Type.MULTIPLE_REFERENCE),
+    EXPR(Type.SINGLE_REFERENCE),
     EXPRESSION(Type.SINGLE_REFERENCE),
+    EXPRESSIONS(Type.MULTIPLE_REFERENCE),
     EXTENDED_TYPE(Type.SINGLE_REFERENCE),
     EXTENDED_TYPES(Type.MULTIPLE_REFERENCE),
+    FIELD(Type.SINGLE_REFERENCE),
     FINALLY_BLOCK(Type.SINGLE_REFERENCE),
     GUARD(Type.SINGLE_REFERENCE),
     IDENTIFIER(Type.SINGLE_ATTRIBUTE),
@@ -70,9 +81,12 @@ public enum ObservableProperty {
     INDEX(Type.SINGLE_REFERENCE),
     INITIALIZATION(Type.MULTIPLE_REFERENCE),
     INITIALIZER(Type.SINGLE_REFERENCE),
+    INLINE_CAST(Type.SINGLE_REFERENCE),
     INNER(Type.SINGLE_REFERENCE),
     INTERFACE(Type.SINGLE_ATTRIBUTE),
+    ITEMS(Type.MULTIPLE_REFERENCE),
     ITERABLE(Type.SINGLE_REFERENCE),
+    KEY(Type.SINGLE_REFERENCE),
     KEYWORD(Type.SINGLE_ATTRIBUTE),
     LABEL(Type.SINGLE_REFERENCE),
     LABELS(Type.MULTIPLE_REFERENCE),
@@ -85,6 +99,7 @@ public enum ObservableProperty {
     MODULE(Type.SINGLE_ATTRIBUTE),
     MODULE_NAMES(Type.MULTIPLE_REFERENCE),
     NAME(Type.SINGLE_REFERENCE),
+    NEGATED(Type.SINGLE_ATTRIBUTE),
     OPEN(Type.SINGLE_ATTRIBUTE),
     OPERATOR(Type.SINGLE_ATTRIBUTE),
     ORIGIN(Type.SINGLE_ATTRIBUTE),
@@ -92,6 +107,7 @@ public enum ObservableProperty {
     PAIRS(Type.MULTIPLE_REFERENCE),
     PARAMETER(Type.SINGLE_REFERENCE),
     PARAMETERS(Type.MULTIPLE_REFERENCE),
+    PASSIVE(Type.SINGLE_ATTRIBUTE),
     PATTERN(Type.SINGLE_REFERENCE),
     PATTERN_LIST(Type.MULTIPLE_REFERENCE),
     PERMITTED_TYPES(Type.MULTIPLE_REFERENCE),
@@ -99,9 +115,11 @@ public enum ObservableProperty {
     RECEIVER_PARAMETER(Type.SINGLE_REFERENCE),
     RECORD_DECLARATION(Type.SINGLE_REFERENCE),
     RESOURCES(Type.MULTIPLE_REFERENCE),
-    RIGHT(Type.SINGLE_REFERENCE),
+    RIGHT(Type.MULTIPLE_REFERENCE),
+    RULE_BODY(Type.SINGLE_REFERENCE),
     SCOPE(Type.SINGLE_REFERENCE),
     SELECTOR(Type.SINGLE_REFERENCE),
+    SINGLE_VALUE(Type.SINGLE_ATTRIBUTE),
     STATEMENT(Type.SINGLE_REFERENCE),
     STATEMENTS(Type.MULTIPLE_REFERENCE),
     STATIC(Type.SINGLE_ATTRIBUTE),
@@ -111,6 +129,7 @@ public enum ObservableProperty {
     THEN_STMT(Type.SINGLE_REFERENCE),
     THIS(Type.SINGLE_ATTRIBUTE),
     THROWN_EXCEPTIONS(Type.MULTIPLE_REFERENCE),
+    TIME_UNIT(Type.SINGLE_ATTRIBUTE),
     TRY_BLOCK(Type.SINGLE_REFERENCE),
     TYPE(Type.SINGLE_REFERENCE),
     TYPES(Type.MULTIPLE_REFERENCE),
@@ -119,7 +138,7 @@ public enum ObservableProperty {
     TYPE_NAME(Type.SINGLE_REFERENCE),
     TYPE_PARAMETERS(Type.MULTIPLE_REFERENCE),
     UPDATE(Type.MULTIPLE_REFERENCE),
-    VALUE(Type.SINGLE_REFERENCE),
+    VALUE(Type.SINGLE_ATTRIBUTE),
     VALUES(Type.MULTIPLE_REFERENCE),
     VARIABLE(Type.SINGLE_REFERENCE),
     VARIABLES(Type.MULTIPLE_REFERENCE),
@@ -140,10 +159,8 @@ public enum ObservableProperty {
     COMMENTED_NODE;
 
     enum Type {
-        SINGLE_ATTRIBUTE(false, false),
-        SINGLE_REFERENCE(false, true),
-        MULTIPLE_ATTRIBUTE(true, false),
-        MULTIPLE_REFERENCE(true, true);
+
+        SINGLE_ATTRIBUTE(false, false), SINGLE_REFERENCE(false, true), MULTIPLE_ATTRIBUTE(true, false), MULTIPLE_REFERENCE(true, true);
 
         private boolean multiple;
 
@@ -160,9 +177,7 @@ public enum ObservableProperty {
     private boolean derived;
 
     public static ObservableProperty fromCamelCaseName(String camelCaseName) {
-        Optional<ObservableProperty> observableProperty = Arrays.stream(values())
-                .filter(v -> v.camelCaseName().equals(camelCaseName))
-                .findFirst();
+        Optional<ObservableProperty> observableProperty = Arrays.stream(values()).filter(v -> v.camelCaseName().equals(camelCaseName)).findFirst();
         if (observableProperty.isPresent()) {
             return observableProperty.get();
         }
@@ -220,9 +235,7 @@ public enum ObservableProperty {
                 }
                 return null;
             }
-            throw new RuntimeException(String.format(
-                    "Property %s returned %s (%s)",
-                    this.name(), rawValue.toString(), rawValue.getClass().getCanonicalName()));
+            throw new RuntimeException(String.format("Property %s returned %s (%s)", this.name(), rawValue.toString(), rawValue.getClass().getCanonicalName()));
         } catch (ClassCastException e) {
             throw new RuntimeException(e);
         }
@@ -252,10 +265,7 @@ public enum ObservableProperty {
             }
             return null;
         } catch (ClassCastException e) {
-            throw new RuntimeException(
-                    "Unable to get list value for " + this.name() + " from " + node + " (class: "
-                            + node.getClass().getSimpleName() + ")",
-                    e);
+            throw new RuntimeException("Unable to get list value for " + this.name() + " from " + node + " (class: " + node.getClass().getSimpleName() + ")", e);
         }
     }
 
@@ -264,10 +274,7 @@ public enum ObservableProperty {
         try {
             return (Collection) rawValue;
         } catch (ClassCastException e) {
-            throw new RuntimeException(
-                    "Unable to get list value for " + this.name() + " from " + node + " (class: "
-                            + node.getClass().getSimpleName() + ")",
-                    e);
+            throw new RuntimeException("Unable to get list value for " + this.name() + " from " + node + " (class: " + node.getClass().getSimpleName() + ")", e);
         }
     }
 
@@ -290,10 +297,7 @@ public enum ObservableProperty {
         try {
             return node.getClass().getMethod(getterName).invoke(node);
         } catch (NoSuchMethodException | IllegalAccessException | InvocationTargetException e) {
-            throw new RuntimeException(
-                    "Unable to get value for " + this.name() + " from " + node + " ("
-                            + node.getClass().getSimpleName() + ")",
-                    e);
+            throw new RuntimeException("Unable to get value for " + this.name() + " from " + node + " (" + node.getClass().getSimpleName() + ")", e);
         }
     }
 
