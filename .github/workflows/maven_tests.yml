@@ -34,6 +34,11 @@ jobs:
         os: [ ubuntu-latest, macos-latest, windows-latest ]
         ## mvel3 requires 17+.
         jdk: [ 17, 21 ]
+        include:
+          ## Upstream symbol solver tests support JDK <= 18 only (TestJdk enum, SequencedCollection in JDK 21).
+          ## Skip that module on JDK 21. See README_fork.md.
+          - jdk: 21
+            maven_args: "-pl !javaparser-symbol-solver-testing"
     env:
       OS: ${{ matrix.os }}
       JDK: ${{ matrix.jdk }}
@@ -83,4 +88,4 @@ jobs:
       ### AlsoSlowTests : by default, only quick tests are run - the profile `AlsoSlowTests` runs the full test suite
       - name: Test with Maven (incl. slow tests)
         shell: bash
-        run: ./mvnw -Dorg.slf4j.simpleLogger.log.org.apache.maven.cli.transfer.Slf4jMavenTransferListener=warn -B --errors clean test --activate-profiles AlsoSlowTests
+        run: ./mvnw -Dorg.slf4j.simpleLogger.log.org.apache.maven.cli.transfer.Slf4jMavenTransferListener=warn -B --errors clean test --activate-profiles AlsoSlowTests ${{ matrix.maven_args }}
