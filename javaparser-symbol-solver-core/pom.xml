@@ -65,6 +65,15 @@
                     </archive>
                 </configuration>
             </plugin>
+            <!-- This package contains only package-info.java. With source 17, javadoc fails with
+                 "No source files for package com.github.javaparser.symbolsolver.javaparser" -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-javadoc-plugin</artifactId>
+                <configuration>
+                    <excludePackageNames>com.github.javaparser.symbolsolver.javaparser</excludePackageNames>
+                </configuration>
+            </plugin>
         </plugins>
     </build>
 </project>
