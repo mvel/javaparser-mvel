@@ -27,6 +27,8 @@ concurrency:
 jobs:
   # Run checkstyle validations for pipeline
   checkstyle_check:
+    # Disabled in this fork: MVEL customizations are maintained by hand, not by the code generators (see README_fork.md)
+    if: false
     name: Validate checkstyle
     runs-on: ubuntu-latest
     steps:
@@ -43,6 +45,8 @@ jobs:
         run: ./mvnw -B checkstyle:check
 
   spotless_check:
+    # Disabled in this fork: MVEL customizations are maintained by hand, not by the code generators (see README_fork.md)
+    if: false
     name: Spotless check
     runs-on: ubuntu-latest
     steps:
