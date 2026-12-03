@@ -3,10 +3,10 @@ name: Build and test (using maven)
 #on: [push, pull_request]
 #on: [pull_request]
 on:
-  # Trigger the workflow on push to master (ignoring .md only changes)
+  # Trigger the workflow on push to main (ignoring .md only changes)
   push:
     branches:
-      - master
+      - main
     paths-ignore:
       - '**.md'
 
@@ -32,22 +32,8 @@ jobs:
       matrix:
         ## Different OSs have different default line-endings -- test on all combinations.
         os: [ ubuntu-latest, macos-latest, windows-latest ]
-        ## Different JDK versions have different implementations etc. -- test on all combinations (ideally 8 to latest).
-        ### exclude pre-8 (min development version jdk8)
-        jdk: [ 8,9,10,11,12,13,14,15,16,17,18 ]
-        # The below configurations are no longer available on github runners and is not supported by the 
-        # setup-java action, nor are they available from the supported distributions.
-        # See https://github.com/actions/setup-java for details
-        exclude:
-          - os: macos-latest
-            jdk: 9
-          - os: macos-latest
-            jdk: 10
-          - os: macos-latest
-            jdk: 12
-          - os: macos-latest
-            jdk: 14
-
+        ## mvel3 requires 17. javaparser-mvel test fails with 21. So only 17 is fine.
+        jdk: [ 17 ]
     env:
       OS: ${{ matrix.os }}
       JDK: ${{ matrix.jdk }}
@@ -55,6 +41,11 @@ jobs:
     runs-on: ${{ matrix.os }}
 
     steps:
+      ## Enable long file paths on Windows (some test data filenames exceed the 260-char limit).
+      - name: Enable long paths (Windows)
+        if: runner.os == 'Windows'
+        run: git config --system core.longpaths true
+
       ## Checkout the current version of the code from the repo.
       - name: Checkout latest code
         uses: actions/checkout@v6.0.2
@@ -93,24 +84,3 @@ jobs:
       - name: Test with Maven (incl. slow tests)
         shell: bash
         run: ./mvnw -Dorg.slf4j.simpleLogger.log.org.apache.maven.cli.transfer.Slf4jMavenTransferListener=warn -B --errors clean test --activate-profiles AlsoSlowTests
-
-
-      - name: CodeCov - JavaParser Core
-        uses: codecov/codecov-action@v6
-        timeout-minutes: 10
-        with:
-          files: javaparser-core-testing/target/site/jacoco/jacoco.xml,javaparser-core-testing-bdd/target/site/jacoco/jacoco.xml
-          fail_ci_if_error: false # optional (default = false) -- fail the build if upload to codecov.io fails
-          verbose: false # optional (default = false):
-          flags: javaparser-core,AlsoSlowTests,${{ matrix.os }},jdk-${{ matrix.jdk }}
-          env_vars: OS,JDK
-
-      - name: CodeCov - JavaParser Symbol Solver
-        uses: codecov/codecov-action@v6
-        timeout-minutes: 10
-        with:
-          file: javaparser-symbol-solver-testing/target/site/jacoco/jacoco.xml
-          fail_ci_if_error: false # optional (default = false) -- fail the build if upload to codecov.io fails
-          verbose: false # optional (default = false):
-          flags: javaparser-symbol-solver,AlsoSlowTests,${{ matrix.os }},jdk-${{ matrix.jdk }}
-          env_vars: OS,JDK

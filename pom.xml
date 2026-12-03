@@ -96,6 +96,13 @@
             <url>https://github.com/maartenc</url>
             <id>maartenc</id>
         </developer>
+
+        <!-- for this fork -->
+        <developer>
+            <name>Toshiya Kobayashi</name>
+            <url>https://github.com/tkobayas</url>
+            <id>tkobayas</id>
+        </developer>
     </developers>
     <contributors>
         <contributor>
@@ -166,7 +173,16 @@
     </issueManagement>
 
     <distributionManagement>
-	<!-- According to the documentation https://central.sonatype.org/publish/publish-portal-maven/, it is no longer necessary to configure a repository -->
+        <repository>
+            <id>jboss-releases-repository</id>
+            <name>JBoss Releases Repository</name>
+            <url>https://repository.jboss.org/nexus/repository/testing/</url>
+        </repository>
+        <snapshotRepository>
+            <id>jboss-releases-repository</id>
+            <name>JBoss Snapshots Repository</name>
+            <url>https://repository.jboss.org/nexus/repository/snapshots/</url>
+        </snapshotRepository>
     </distributionManagement>
 
 
@@ -179,18 +195,6 @@
                     <release>17</release>
                 </configuration>
             </plugin>
-			<plugin>
-					<groupId>org.sonatype.central</groupId>
-					<artifactId>central-publishing-maven-plugin</artifactId>
-					<configuration>
-						<excludeArtifacts>
-							<excludeArtifact>com.github.javaparser:javaparser-core-testing</excludeArtifact>
-							<excludeArtifact>com.github.javaparser:javaparser-core-testing-bdd</excludeArtifact>
-							<excludeArtifact>com.github.javaparser:javaparser-symbol-solver-testing</excludeArtifact>
-							<excludeArtifact>com.github.javaparser:javaparser-core-metamodel-generator</excludeArtifact>
-						</excludeArtifacts>
-					</configuration>
-			</plugin>
         </plugins>
         <pluginManagement>
             <plugins>
@@ -230,53 +234,22 @@
                     <artifactId>maven-release-plugin</artifactId>
                     <version>3.3.1</version>
                     <configuration>
+                        <!-- Tag format: 3.25.5-mvel3-1 (just the version) -->
+                        <tagNameFormat>@{project.version}</tagNameFormat>
                         <!-- When updating versions during release, synchronise versions of sub-modules with the parent-pom. -->
                         <autoVersionSubmodules>true</autoVersionSubmodules>
-                        <!-- During release:prepare, update the readme (via the "run-release" profile) and add it to git. -->
-                        <preparationGoals>-Prun-release clean verify scm:add scm:checkin</preparationGoals>
+                        <preparationGoals>clean verify</preparationGoals>
                         <!-- During release:perform, enable the release-specific profiles -->
                         <releaseProfiles>run-release</releaseProfiles>
                         <!-- Disable pushing of changes (i.e. false, for local testing) -->
                         <pushChanges>false</pushChanges>
-						<!-- NEW: Disable deployment during release:perform -->
-						<goals>deploy</goals>
                     </configuration>
                 </plugin>
-				<!-- NEW: Disable the old maven-deploy-plugin -->
-				<plugin>
-					<groupId>org.apache.maven.plugins</groupId>
-					<artifactId>maven-deploy-plugin</artifactId>
-					<version>3.1.4</version>
-					<executions>
-						<execution>
-							<id>default-deploy</id>
-							<phase>deploy</phase>
-							<goals>
-								<goal>deploy</goal>
-							</goals>
-							<configuration>
-								<skip>true</skip>
-							</configuration>
-						</execution>
-					</executions>
-					<configuration>
-						<skip>true</skip>
-					</configuration>
-				</plugin>
-				<!-- NEW: Plugin for publishing to Maven Central -->
-				<plugin>
-					<groupId>org.sonatype.central</groupId>
-					<artifactId>central-publishing-maven-plugin</artifactId>
-					<version>0.10.0</version>
-					<extensions>true</extensions>
-					<configuration>
-						<publishingServerId>central</publishingServerId>
-						<!-- Automatic publication after validation -->
-						<autoPublish>true</autoPublish>
-						<!-- Readable name to identify the deployment -->
-						<deploymentName>${project.artifactId}-${project.version}</deploymentName>
-					</configuration>
-				</plugin>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-deploy-plugin</artifactId>
+                    <version>3.1.4</version>
+                </plugin>
                 <plugin>
                     <groupId>org.apache.maven.plugins</groupId>
                     <artifactId>maven-resources-plugin</artifactId>
@@ -484,46 +457,6 @@
             <id>run-release</id>
             <build>
                 <plugins>
-                    <!-- Update the readme with the new version number, but only when compiling a new release. -->
-                    <plugin>
-                        <groupId>org.apache.maven.plugins</groupId>
-                        <artifactId>maven-resources-plugin</artifactId>
-                        <executions>
-                            <execution>
-                                <id>copy-readme</id>
-                                <phase>compile</phase>
-                                <goals>
-                                    <goal>copy-resources</goal>
-                                </goals>
-                                <configuration>
-                                    <outputDirectory>${project.basedir}</outputDirectory>
-                                    <resources>
-                                        <resource>
-                                            <directory>${project.basedir}/doc</directory>
-                                            <includes>
-                                                <include>readme.md</include>
-                                            </includes>
-                                            <filtering>true</filtering>
-                                        </resource>
-                                    </resources>
-                                    <encoding>${project.build.sourceEncoding}</encoding>
-                                </configuration>
-                            </execution>
-                        </executions>
-                    </plugin>
-                    <!-- Commit the updated readme file to the repo.  -->
-                    <plugin>
-                        <groupId>org.apache.maven.plugins</groupId>
-                        <artifactId>maven-scm-plugin</artifactId>
-                        <configuration>
-                            <includes>readme.md</includes>
-                            <message>[maven-release-plugin] update readme</message>
-                            <!-- disabled here, as it will be pushed separately -->
-                            <!-- (either once the release has finished being prepared, or manually) -->
-                            <pushChanges>false</pushChanges>
-                        </configuration>
-                    </plugin>
-
                     <!-- Source plugin - used to include source code within the release JAR -->
                     <plugin>
                         <groupId>org.apache.maven.plugins</groupId>
@@ -565,11 +498,8 @@
                                     <goal>sign</goal>
                                 </goals>
                                 <configuration>
-                                    <!-- Prevent `gpg` from using pinentry programs -->
-                                    <gpgArguments>
-                                        <arg>--pinentry-mode</arg>
-                                        <arg>loopback</arg>
-                                    </gpgArguments>
+                                    <keyname>B22A5F7F5A6C0EC375BB9964BC36F72DEA2E4C81</keyname>
+                                    <passphraseServerId>gpg.passphrase</passphraseServerId>
                                 </configuration>
                             </execution>
                         </executions>
