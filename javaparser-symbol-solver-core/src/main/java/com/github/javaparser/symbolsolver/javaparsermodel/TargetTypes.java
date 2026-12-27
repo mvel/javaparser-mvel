@@ -200,9 +200,8 @@ public final class TargetTypes {
      * argument with a wildcard stands for its bound (JLS 9.9).
      */
     private static Optional<ResolvedType> returnedByFunctionalMethod(ResolvedType functionalInterface) {
-        return FunctionalInterfaceLogic.getFunctionalMethod(functionalInterface)
-                .map(method -> FunctionalInterfaceLogic.getDeclaringType(functionalInterface.asReferenceType(), method)
-                        .useThisTypeParametersOnTheGivenType(method.returnType()))
+        return FunctionalInterfaceLogic.getParametrizedFunctionalMethod(functionalInterface)
+                .map(MethodUsage::returnType)
                 .map(type -> type.isWildcard() && type.asWildcard().isBounded()
                         ? type.asWildcard().getBoundedType()
                         : type);

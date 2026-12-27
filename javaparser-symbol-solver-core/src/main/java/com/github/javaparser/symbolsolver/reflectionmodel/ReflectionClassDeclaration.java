@@ -226,13 +226,7 @@ public class ReflectionClassDeclaration extends AbstractClassDeclaration
                 continue;
             }
             ResolvedMethodDeclaration methodDeclaration = new ReflectionMethodDeclaration(method, typeSolver);
-            MethodUsage methodUsage = new MethodUsage(methodDeclaration);
-            for (int i = 0; i < getTypeParameters().size() && i < typeParameterValues.size(); i++) {
-                ResolvedTypeParameterDeclaration tpToReplace =
-                        getTypeParameters().get(i);
-                ResolvedType newValue = typeParameterValues.get(i);
-                methodUsage = methodUsage.replaceTypeParameter(tpToReplace, newValue);
-            }
+            MethodUsage methodUsage = ContextHelper.usageOf(methodDeclaration, this, typeParameterValues);
             methodUsages.add(methodUsage);
 
             // no need to search for overloaded/inherited methodUsages if the method has no parameters
@@ -244,7 +238,11 @@ public class ReflectionClassDeclaration extends AbstractClassDeclaration
         getSuperClass().ifPresent(superClass -> {
             superClass.getTypeDeclaration().ifPresent(superClassTypeDeclaration -> {
                 ContextHelper.solveMethodAsUsage(
-                                superClassTypeDeclaration, name, argumentsTypes, invokationContext, typeParameterValues)
+                                superClassTypeDeclaration,
+                                name,
+                                argumentsTypes,
+                                invokationContext,
+                                ContextHelper.typeArgumentsOf(superClass, this, typeParameterValues))
                         .ifPresent(methodUsages::add);
             });
         });
@@ -254,7 +252,11 @@ public class ReflectionClassDeclaration extends AbstractClassDeclaration
                     .getTypeDeclaration()
                     .flatMap(superClassTypeDeclaration -> interfaceDeclaration.getTypeDeclaration())
                     .flatMap(interfaceTypeDeclaration -> ContextHelper.solveMethodAsUsage(
-                            interfaceTypeDeclaration, name, argumentsTypes, invokationContext, typeParameterValues))
+                            interfaceTypeDeclaration,
+                            name,
+                            argumentsTypes,
+                            invokationContext,
+                            ContextHelper.typeArgumentsOf(interfaceDeclaration, this, typeParameterValues)))
                     .ifPresent(methodUsages::add);
         }
         Optional<MethodUsage> ref =

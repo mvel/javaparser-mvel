@@ -21,255 +21,318 @@
 package com.github.javaparser.resolution.logic;
 
 import com.github.javaparser.resolution.TypeSolver;
-import com.github.javaparser.resolution.declarations.ResolvedReferenceTypeDeclaration;
 import com.github.javaparser.resolution.declarations.ResolvedTypeParameterDeclaration;
+import com.github.javaparser.resolution.logic.InferenceVariableType.BoundKind;
+import com.github.javaparser.resolution.model.LambdaArgumentTypePlaceholder;
 import com.github.javaparser.resolution.model.typesystem.ReferenceTypeImpl;
 import com.github.javaparser.resolution.types.*;
+import com.github.javaparser.resolution.types.parametrization.TypeParameterSubstitution;
 import java.util.*;
-import java.util.stream.Collectors;
-import java.util.stream.Stream;
+import java.util.function.Function;
 
 /**
+ * Infers the types of some type parameters, usually the ones of a generic method that is called, by comparing the formal
+ * types that mention them with the actual ones.
+ * <p>
+ * The type variables of the actual types are not unknown: they are types as all the other ones, even if they have the
+ * same name as the type parameters to infer, or if they are the same ones because a generic method calls itself.
+ *
  * @author Federico Tomassetti
  */
 public class InferenceContext {
 
+    private final TypeSolver typeSolver;
+
+    /**
+     * The type parameters to infer, or null if they are all the ones that the formal types mention.
+     */
+    private final List<ResolvedTypeParameterDeclaration> unknownTypeParameters;
+
+    private final Function<Set<ResolvedType>, ResolvedType> leastUpperBound;
+
+    private final List<InferenceVariableType> inferenceVariableTypes = new ArrayList<>();
+
     private int nextInferenceVariableId = 0;
 
-    private TypeSolver typeSolver;
-
-    private List<InferenceVariableType> inferenceVariableTypes = new ArrayList<>();
-
-    private Map<String, InferenceVariableType> inferenceVariableTypeMap = new HashMap<>();
-
+    /**
+     * All the type parameters that the formal types mention have to be inferred.
+     */
     public InferenceContext(TypeSolver typeSolver) {
-        this.typeSolver = typeSolver;
-    }
-
-    private InferenceVariableType inferenceVariableTypeForTp(ResolvedTypeParameterDeclaration tp) {
-        if (!inferenceVariableTypeMap.containsKey(tp.getName())) {
-            InferenceVariableType inferenceVariableType = new InferenceVariableType(nextInferenceVariableId++, typeSolver);
-            inferenceVariableTypes.add(inferenceVariableType);
-            inferenceVariableType.setCorrespondingTp(tp);
-            inferenceVariableTypeMap.put(tp.getName(), inferenceVariableType);
-        }
-        return inferenceVariableTypeMap.get(tp.getName());
+        this(typeSolver, null, null);
     }
 
     /**
-     * @return the actual with the inference variable inserted
+     * @param unknownTypeParameters the type parameters to infer
+     * @param leastUpperBound the type to use when several arguments give different types to the same type parameter
      */
-    public ResolvedType addPair(ResolvedType target, ResolvedType actual) {
-        target = placeInferenceVariables(target);
-        actual = placeInferenceVariables(actual);
-        if (!isAnyValueOfUnknownType(target, actual)) {
-            registerCorrespondance(target, actual);
-        }
+    public InferenceContext(TypeSolver typeSolver, List<ResolvedTypeParameterDeclaration> unknownTypeParameters, Function<Set<ResolvedType>, ResolvedType> leastUpperBound) {
+        this.typeSolver = typeSolver;
+        this.unknownTypeParameters = unknownTypeParameters;
+        this.leastUpperBound = leastUpperBound;
+    }
+
+    private Optional<InferenceVariableType> findInferenceVariable(ResolvedTypeParameterDeclaration tp) {
+        return inferenceVariableTypes.stream().filter(variable -> tp.isSameAs(variable.getCorrespondingTp())).findFirst();
+    }
+
+    private InferenceVariableType inferenceVariableTypeForTp(ResolvedTypeParameterDeclaration tp) {
+        return findInferenceVariable(tp).orElseGet(() -> {
+            InferenceVariableType variable = new InferenceVariableType(nextInferenceVariableId++, typeSolver, leastUpperBound);
+            variable.setCorrespondingTp(tp);
+            inferenceVariableTypes.add(variable);
+            return variable;
+        });
+    }
+
+    /**
+     * Something of the actual type is assigned to the formal one, e.g. it is an argument of a call.
+     *
+     * @return the formal type with the inference variables inserted
+     */
+    public ResolvedType addPair(ResolvedType formalType, ResolvedType actualType) {
+        ResolvedType target = addSingle(formalType);
+        addActualType(target, actualType);
         return target;
     }
 
     /**
-     * Everything can be passed to a parameter of type Object, it says nothing about the type of the argument. This is not
-     * the case of a type argument: List&lt;T&gt; corresponds to List&lt;Object&gt; only if T is Object.
+     * As {@link #addPair}, for a formal type that already has the inference variables inserted. All its type variables
+     * are known types.
      */
-    private static boolean isAnyValueOfUnknownType(ResolvedType formalType, ResolvedType actualType) {
-        if (formalType.isArray() && actualType.isArray()) {
-            return isAnyValueOfUnknownType(formalType.asArrayType().getComponentType(), actualType.asArrayType().getComponentType());
-        }
-        return actualType instanceof InferenceVariableType && formalType.isReferenceType() && formalType.asReferenceType().isJavaLangObject();
+    public void addActualType(ResolvedType target, ResolvedType actualType) {
+        addBounds(target, actualType, BoundKind.LOWER);
     }
 
-    public ResolvedType addSingle(ResolvedType actual) {
-        return placeInferenceVariables(actual);
-    }
-
-    private void registerCorrespondance(ResolvedType formalType, ResolvedType actualType) {
-        if (formalType.isReferenceType() && actualType.isReferenceType()) {
-            ResolvedReferenceType formalTypeAsReference = formalType.asReferenceType();
-            ResolvedReferenceType actualTypeAsReference = actualType.asReferenceType();
-            if (!formalTypeAsReference.getQualifiedName().equals(actualTypeAsReference.getQualifiedName())) {
-                List<ResolvedReferenceType> ancestors = actualTypeAsReference.getAllAncestors();
-                final String formalParamTypeQName = formalTypeAsReference.getQualifiedName();
-                // Interfaces do not extend the class Object,
-                // which means that if the formal parameter is of type Object,
-                // all types can match including the actual type.
-                List<ResolvedType> correspondingFormalType = "java.lang.Object".equals(formalParamTypeQName) ? Stream.concat(new ArrayList<ResolvedType>(Arrays.asList(actualType)).stream(), ancestors.stream().map(ancestor -> ancestor.asReferenceType()).collect(Collectors.toList()).stream()).collect(Collectors.toList()) : ancestors.stream().filter((a) -> a.getQualifiedName().equals(formalParamTypeQName)).collect(Collectors.toList());
-                if (correspondingFormalType.isEmpty()) {
-                    ancestors = formalTypeAsReference.getAllAncestors();
-                    final String actualParamTypeQname = actualTypeAsReference.getQualifiedName();
-                    List<ResolvedType> correspondingActualType = ancestors.stream().filter(a -> a.getQualifiedName().equals(actualParamTypeQname)).collect(Collectors.toList());
-                    if (correspondingActualType.isEmpty()) {
-                        throw new ConflictingGenericTypesException(formalType, actualType);
-                    }
-                    correspondingFormalType = correspondingActualType;
-                }
-                actualTypeAsReference = correspondingFormalType.get(0).asReferenceType();
+    /**
+     * Uses the bounds of the type parameters to infer the ones that no argument mentions: in
+     * {@code <E, C extends Collection<E>> E first(C collection)} the type of C gives the one of E.
+     */
+    public void inferFromDeclaredBounds() {
+        for (ResolvedTypeParameterDeclaration unknown : unknownTypeParameters) {
+            if (getInferredType(unknown).isPresent()) {
+                continue;
             }
-            if (formalTypeAsReference.getQualifiedName().equals(actualTypeAsReference.getQualifiedName())) {
-                if (!formalTypeAsReference.typeParametersValues().isEmpty()) {
-                    if (actualTypeAsReference.isRawType()) {
-                        // nothing to do
-                    } else {
-                        int i = 0;
-                        for (ResolvedType formalTypeParameter : formalTypeAsReference.typeParametersValues()) {
-                            registerCorrespondance(formalTypeParameter, actualTypeAsReference.typeParametersValues().get(i));
-                            i++;
+            for (InferenceVariableType known : new ArrayList<>(inferenceVariableTypes)) {
+                if (!known.hasBounds()) {
+                    continue;
+                }
+                InferenceContext boundContext = new InferenceContext(typeSolver, Collections.singletonList(unknown), leastUpperBound);
+                for (ResolvedTypeParameterDeclaration.Bound bound : known.getCorrespondingTp().getBounds()) {
+                    if (bound.isExtends() && bound.getType().isReferenceType()) {
+                        try {
+                            boundContext.addPair(bound.getType(), known.equivalentType());
+                        } catch (ConflictingGenericTypesException e) {
+                            // It says nothing about the type parameter
                         }
                     }
                 }
+                boundContext.getInferredType(unknown).ifPresent(type -> inferenceVariableTypeForTp(unknown).addBound(BoundKind.EQUAL, type));
             }
-        } else if (formalType instanceof InferenceVariableType && !actualType.isPrimitive()) {
-            ((InferenceVariableType) formalType).registerEquivalentType(actualType);
-            if (actualType instanceof InferenceVariableType) {
-                ((InferenceVariableType) actualType).registerEquivalentType(formalType);
-            }
-        } else if (actualType.isNull()) {
-            // nothing to do
-        } else if (actualType.equals(formalType)) {
-            // nothing to do
-        } else if (actualType.isArray() && formalType.isArray()) {
-            registerCorrespondance(formalType.asArrayType().getComponentType(), actualType.asArrayType().getComponentType());
-        } else if (formalType.isWildcard()) {
-            // nothing to do
-            if ((actualType instanceof InferenceVariableType) && formalType.asWildcard().isBounded()) {
-                ((InferenceVariableType) actualType).registerEquivalentType(formalType.asWildcard().getBoundedType());
-                if (formalType.asWildcard().getBoundedType() instanceof InferenceVariableType) {
-                    ((InferenceVariableType) formalType.asWildcard().getBoundedType()).registerEquivalentType(actualType);
-                }
-            }
-            if (actualType.isWildcard()) {
-                ResolvedWildcard formalWildcard = formalType.asWildcard();
-                ResolvedWildcard actualWildcard = actualType.asWildcard();
-                if (formalWildcard.isBounded() && formalWildcard.getBoundedType() instanceof InferenceVariableType) {
-                    if (formalWildcard.isSuper() && actualWildcard.isSuper()) {
-                        ((InferenceVariableType) formalType.asWildcard().getBoundedType()).registerEquivalentType(actualWildcard.getBoundedType());
-                    } else if (formalWildcard.isExtends() && actualWildcard.isExtends()) {
-                        ((InferenceVariableType) formalType.asWildcard().getBoundedType()).registerEquivalentType(actualWildcard.getBoundedType());
-                    }
-                }
-            }
-            if (actualType.isReferenceType()) {
-                if (formalType.asWildcard().isBounded()) {
-                    registerCorrespondance(formalType.asWildcard().getBoundedType(), actualType);
-                }
-            }
-        } else if (actualType instanceof InferenceVariableType) {
-            if (formalType instanceof ResolvedReferenceType) {
-                ((InferenceVariableType) actualType).registerEquivalentType(formalType);
-            } else if (formalType instanceof InferenceVariableType) {
-                ((InferenceVariableType) actualType).registerEquivalentType(formalType);
-            }
-        } else if (actualType.isConstraint()) {
-            ResolvedLambdaConstraintType constraintType = actualType.asConstraintType();
-            if (constraintType.getBound() instanceof InferenceVariableType) {
-                ((InferenceVariableType) constraintType.getBound()).registerEquivalentType(formalType);
-            }
-        } else if (actualType.isPrimitive()) {
-            if (formalType.isPrimitive()) {
-                // nothing to do
-            } else {
-                ResolvedReferenceTypeDeclaration resolvedTypedeclaration = typeSolver.solveType(actualType.asPrimitive().getBoxTypeQName());
-                registerCorrespondance(formalType, new ReferenceTypeImpl(resolvedTypedeclaration));
-            }
-        } else if (actualType.isReferenceType()) {
-            if (formalType.isPrimitive()) {
-                if (formalType.asPrimitive().getBoxTypeQName().equals(actualType.describe())) {
-                    ResolvedReferenceTypeDeclaration resolvedTypedeclaration = typeSolver.solveType(formalType.asPrimitive().getBoxTypeQName());
-                    registerCorrespondance(new ReferenceTypeImpl(resolvedTypedeclaration), actualType);
-                } else {
-                    // nothing to do
-                }
-            } else {
-                // nothing to do
-            }
-        } else if (formalType.isReferenceType()) {
-            ResolvedReferenceType formalTypeAsReference = formalType.asReferenceType();
-            if (formalTypeAsReference.isJavaLangObject() || actualType.isTypeVariable()) {
-                // nothing to do: nothing can be inferred from a type variable that does not belong to the method, such as
-                // the one of `new ArrayList<>()`
-            } else if (actualType.isWildcard()) {
-                if (actualType.asWildcard().isBounded()) {
-                    registerCorrespondance(formalType, actualType.asWildcard().getBoundedType());
-                }
-            } else {
-                throw new UnsupportedOperationException(formalType.describe() + " " + actualType.describe());
-            }
-        } else {
-            throw new UnsupportedOperationException(formalType.describe() + " " + actualType.describe());
         }
     }
 
-    private ResolvedType placeInferenceVariables(ResolvedType type) {
-        if (type.isWildcard()) {
-            if (type.asWildcard().isExtends()) {
-                return ResolvedWildcard.extendsBound(placeInferenceVariables(type.asWildcard().getBoundedType()));
-            }
-            if (type.asWildcard().isSuper()) {
-                return ResolvedWildcard.superBound(placeInferenceVariables(type.asWildcard().getBoundedType()));
-            }
-            return type;
-        }
+    /**
+     * @return the type with the inference variables inserted
+     */
+    public ResolvedType addSingle(ResolvedType type) {
         if (type.isTypeVariable()) {
-            return inferenceVariableTypeForTp(type.asTypeParameter());
+            ResolvedTypeParameterDeclaration tp = type.asTypeParameter();
+            return isUnknown(tp) ? inferenceVariableTypeForTp(tp) : type;
         }
-        if (type.isReferenceType()) {
-            return type.asReferenceType().transformTypeParameters(tp -> placeInferenceVariables(tp));
-        }
-        if (type.isArray()) {
-            return new ResolvedArrayType(placeInferenceVariables(type.asArrayType().getComponentType()));
-        }
-        if (type.isNull() || type.isPrimitive() || type.isVoid()) {
-            return type;
-        }
-        if (type.isConstraint()) {
-            return ResolvedLambdaConstraintType.bound(placeInferenceVariables(type.asConstraintType().getBound()));
-        }
-        if (type instanceof InferenceVariableType) {
-            return type;
-        }
-        throw new UnsupportedOperationException(type.describe());
+        return transform(type, this::addSingle);
     }
 
+    private boolean isUnknown(ResolvedTypeParameterDeclaration tp) {
+        return unknownTypeParameters == null || unknownTypeParameters.stream().anyMatch(tp::isSameAs);
+    }
+
+    /**
+     * @return the type that has been inferred for the type parameter, if anything is known about it
+     */
+    public Optional<ResolvedType> getInferredType(ResolvedTypeParameterDeclaration tp) {
+        return findInferenceVariable(tp).filter(InferenceVariableType::hasBounds).map(InferenceVariableType::equivalentType).filter(type -> !type.isTypeVariable() || !type.asTypeParameter().isSameAs(tp));
+    }
+
+    /**
+     * @return the type with the inference variables replaced by the types that have been inferred
+     */
     public ResolvedType resolve(ResolvedType type) {
         return resolve(type, new HashSet<>());
     }
 
-    /**
-     * @param visiting the inference variables that are being resolved, as they can depend on each other
-     */
-    private ResolvedType resolve(ResolvedType type, Set<ResolvedType> visiting) {
+    static ResolvedType resolve(ResolvedType type, Set<InferenceVariableType> visiting) {
         if (type instanceof InferenceVariableType) {
-            InferenceVariableType inferenceVariableType = (InferenceVariableType) type;
-            if (!visiting.add(type)) {
-                // A type cannot contain itself: it is another type variable that has the same name
-                return inferenceVariableType.typeVariable();
-            }
-            ResolvedType equivalentType = inferenceVariableType.equivalentType();
-            // The type can contain other inference variables, e.g. the one of T is List<E>
-            if (equivalentType.isReferenceType() || equivalentType.isArray()) {
-                equivalentType = resolve(equivalentType, visiting);
-            }
-            visiting.remove(type);
-            return equivalentType;
+            return ((InferenceVariableType) type).equivalentType(visiting);
         }
+        return transform(type, inner -> resolve(inner, visiting));
+    }
+
+    /**
+     * An argument can be a call of a generic method whose type parameters could not be inferred without knowing where its
+     * result goes, e.g. {@code stream.collect(Collectors.toList())}. They have to be inferred together with the ones of
+     * the method it is passed to.
+     *
+     * @param typeParameters the type parameters of the argument that are not known
+     * @return the type with new inference variables inserted
+     */
+    public ResolvedType withUnknownTypeParameters(ResolvedType actualType, List<ResolvedTypeParameterDeclaration> typeParameters) {
+        return newInferenceVariables(typeParameters).apply(actualType);
+    }
+
+    /**
+     * @return the replacement of the type parameters by new inference variables
+     */
+    public TypeParameterSubstitution newInferenceVariables(List<ResolvedTypeParameterDeclaration> typeParameters) {
+        TypeParameterSubstitution substitution = new TypeParameterSubstitution();
+        for (ResolvedTypeParameterDeclaration typeParameter : typeParameters) {
+            InferenceVariableType variable = new InferenceVariableType(nextInferenceVariableId++, typeSolver, leastUpperBound);
+            variable.setCorrespondingTp(typeParameter);
+            substitution.add(typeParameter, variable);
+        }
+        return substitution;
+    }
+
+    /**
+     * Applies the transformation to the types that are inside the given one.
+     */
+    private static ResolvedType transform(ResolvedType type, java.util.function.UnaryOperator<ResolvedType> transformation) {
         if (type.isReferenceType()) {
-            return type.asReferenceType().transformTypeParameters(tp -> resolve(tp, visiting));
-        }
-        if (type.isNull() || type.isPrimitive() || type.isVoid()) {
-            return type;
+            return type.asReferenceType().transformTypeParameters(transformation::apply);
         }
         if (type.isArray()) {
-            return new ResolvedArrayType(resolve(type.asArrayType().getComponentType(), visiting));
+            return new ResolvedArrayType(transformation.apply(type.asArrayType().getComponentType()));
         }
-        if (type.isWildcard()) {
-            if (type.asWildcard().isExtends()) {
-                return ResolvedWildcard.extendsBound(resolve(type.asWildcard().getBoundedType(), visiting));
-            }
-            if (type.asWildcard().isSuper()) {
-                return ResolvedWildcard.superBound(resolve(type.asWildcard().getBoundedType(), visiting));
-            }
-            return type;
+        if (type.isWildcard() && type.asWildcard().isBounded()) {
+            ResolvedType bound = transformation.apply(type.asWildcard().getBoundedType());
+            return type.asWildcard().isExtends() ? ResolvedWildcard.extendsBound(bound) : ResolvedWildcard.superBound(bound);
         }
-        throw new UnsupportedOperationException(type.describe());
+        if (type.isConstraint()) {
+            return ResolvedLambdaConstraintType.bound(transformation.apply(type.asConstraintType().getBound()));
+        }
+        return type;
+    }
+
+    /**
+     * Compares the types and gives the inference variables of the formal one the bounds that follow from that.
+     *
+     * @param kind LOWER if the actual type is a subtype of the formal one, UPPER if it is a supertype, EQUAL if they are
+     *             the same
+     */
+    private void addBounds(ResolvedType formalType, ResolvedType actualType, BoundKind kind) {
+        if (actualType.isNull() || actualType.isVoid() || actualType instanceof LambdaArgumentTypePlaceholder) {
+            // It says nothing about the formal type
+        } else if (actualType.isConstraint()) {
+            addBounds(formalType, actualType.asConstraintType().getBound(), kind);
+        } else if (actualType instanceof InferenceVariableType && !formalType.isWildcard()) {
+            if (!actualType.equals(formalType)) {
+                addBound((InferenceVariableType) actualType, formalType, kind.reversed());
+                if (formalType instanceof InferenceVariableType) {
+                    addBound((InferenceVariableType) formalType, actualType, kind);
+                }
+            }
+        } else if (formalType instanceof InferenceVariableType) {
+            addBound((InferenceVariableType) formalType, actualType, kind);
+        } else if (formalType.isWildcard()) {
+            addBoundsOfWildcard(formalType.asWildcard(), actualType);
+        } else if (formalType.isArray()) {
+            if (actualType.isArray()) {
+                ResolvedType formalComponent = formalType.asArrayType().getComponentType();
+                ResolvedType actualComponent = actualType.asArrayType().getComponentType();
+                if (formalComponent.isPrimitive() == actualComponent.isPrimitive()) {
+                    addBounds(formalComponent, actualComponent, kind);
+                }
+            }
+        } else if (formalType.isReferenceType()) {
+            addBoundsOfReferenceType(formalType.asReferenceType(), actualType, kind);
+        }
+    }
+
+    private void addBound(InferenceVariableType variable, ResolvedType actualType, BoundKind kind) {
+        if (actualType.isTypeVariable() && actualType.asTypeParameter().isSameAs(variable.getCorrespondingTp())) {
+            // Either the argument is a lambda whose type depends on the type to infer, or a method that calls itself with
+            // the same type
+            return;
+        }
+        if (actualType.isPrimitive()) {
+            variable.addBound(kind, boxed(actualType));
+        } else if (kind == BoundKind.LOWER && actualType.isWildcard()) {
+            // The type of an expression: a value of type ? extends T is a T
+            if (actualType.asWildcard().isExtends()) {
+                variable.addBound(kind, actualType.asWildcard().getBoundedType());
+            } else {
+                variable.addBound(BoundKind.EQUAL, actualType);
+            }
+        } else {
+            variable.addBound(kind, actualType);
+        }
+    }
+
+    private void addBoundsOfWildcard(ResolvedWildcard formalType, ResolvedType actualType) {
+        if (!formalType.isBounded()) {
+            return;
+        }
+        BoundKind kind = formalType.isExtends() ? BoundKind.LOWER : BoundKind.UPPER;
+        if (!actualType.isWildcard()) {
+            addBounds(formalType.getBoundedType(), actualType, kind);
+        } else if (actualType.asWildcard().isBounded() && actualType.asWildcard().isExtends() == formalType.isExtends()) {
+            addBounds(formalType.getBoundedType(), actualType.asWildcard().getBoundedType(), kind);
+        }
+    }
+
+    private void addBoundsOfReferenceType(ResolvedReferenceType formalType, ResolvedType actualType, BoundKind kind) {
+        if (actualType.isPrimitive()) {
+            addBoundsOfReferenceType(formalType, boxed(actualType), kind);
+        } else if (actualType.isWildcard()) {
+            if (actualType.asWildcard().isExtends()) {
+                addBoundsOfReferenceType(formalType, actualType.asWildcard().getBoundedType(), kind);
+            }
+        } else if (actualType.isTypeVariable()) {
+            // The type arguments can be the ones of its bounds: T extends List<String> is a List<String>
+            for (ResolvedTypeParameterDeclaration.Bound bound : actualType.asTypeParameter().getBounds()) {
+                if (bound.isExtends() && bound.getType().isReferenceType() && kind != BoundKind.UPPER) {
+                    asSuper(bound.getType().asReferenceType(), formalType).ifPresent(type -> addBoundsOfTypeArguments(formalType, type));
+                }
+            }
+        } else if (actualType.isReferenceType()) {
+            ResolvedReferenceType actualReferenceType = actualType.asReferenceType();
+            Optional<ResolvedReferenceType> actualSuperType = asSuper(actualReferenceType, formalType);
+            if (actualSuperType.isPresent()) {
+                addBoundsOfTypeArguments(formalType, actualSuperType.get());
+                return;
+            }
+            Optional<ResolvedReferenceType> formalSuperType = asSuper(formalType, actualReferenceType);
+            if (formalSuperType.isPresent()) {
+                addBoundsOfTypeArguments(formalSuperType.get(), actualReferenceType);
+            } else if (!formalType.isJavaLangObject() && !actualReferenceType.isJavaLangObject()) {
+                throw new ConflictingGenericTypesException(formalType, actualType);
+            }
+        }
+    }
+
+    private void addBoundsOfTypeArguments(ResolvedReferenceType formalType, ResolvedReferenceType actualType) {
+        List<ResolvedType> formalArguments = formalType.typeParametersValues();
+        List<ResolvedType> actualArguments = actualType.typeParametersValues();
+        if (formalType.isRawType() || actualType.isRawType() || formalArguments.size() != actualArguments.size()) {
+            return;
+        }
+        for (int i = 0; i < formalArguments.size(); i++) {
+            addBounds(formalArguments.get(i), actualArguments.get(i), BoundKind.EQUAL);
+        }
+    }
+
+    /**
+     * @return the type seen as the given one, that is one of its ancestors: List&lt;String&gt; as Collection is
+     * Collection&lt;String&gt;
+     */
+    private static Optional<ResolvedReferenceType> asSuper(ResolvedReferenceType type, ResolvedReferenceType superType) {
+        String qualifiedName = superType.getQualifiedName();
+        if (type.getQualifiedName().equals(qualifiedName)) {
+            return Optional.of(type);
+        }
+        return type.getAllAncestors().stream().filter(ancestor -> ancestor.getQualifiedName().equals(qualifiedName)).findFirst();
+    }
+
+    private ResolvedType boxed(ResolvedType type) {
+        return new ReferenceTypeImpl(typeSolver.solveType(type.asPrimitive().getBoxTypeQName()));
     }
 }

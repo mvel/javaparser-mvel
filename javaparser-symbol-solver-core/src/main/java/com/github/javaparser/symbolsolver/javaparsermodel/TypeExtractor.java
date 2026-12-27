@@ -40,6 +40,9 @@ import com.github.javaparser.ast.stmt.YieldStmt;
 import com.github.javaparser.ast.type.ClassOrInterfaceType;
 import com.github.javaparser.resolution.*;
 import com.github.javaparser.resolution.declarations.*;
+import com.github.javaparser.resolution.declarations.ResolvedConstructorDeclaration;
+import com.github.javaparser.resolution.declarations.ResolvedTypeParameterDeclaration;
+import com.github.javaparser.resolution.logic.ConflictingGenericTypesException;
 import com.github.javaparser.resolution.logic.FunctionalInterfaceLogic;
 import com.github.javaparser.resolution.logic.InferenceContext;
 import com.github.javaparser.resolution.logic.MethodResolutionLogic;
@@ -51,15 +54,18 @@ import com.github.javaparser.resolution.model.typesystem.ReferenceTypeImpl;
 import com.github.javaparser.resolution.promotion.ConditionalExprHandler;
 import com.github.javaparser.resolution.types.ResolvedArrayType;
 import com.github.javaparser.resolution.types.ResolvedPrimitiveType;
+import com.github.javaparser.resolution.types.ResolvedReferenceType;
 import com.github.javaparser.resolution.types.ResolvedType;
 import com.github.javaparser.resolution.types.ResolvedVoidType;
 import com.github.javaparser.symbolsolver.resolution.SymbolSolver;
 import com.github.javaparser.symbolsolver.resolution.promotion.ConditionalExprResolver;
 import com.github.javaparser.symbolsolver.resolution.typeinference.LeastUpperBoundLogic;
+import com.github.javaparser.symbolsolver.resolution.typeinference.MethodInference;
 import com.github.javaparser.symbolsolver.resolution.typeinference.TypeHelper;
+import com.github.javaparser.symbolsolver.resolution.typeinference.UndeterminedTypeParameters;
 import com.github.javaparser.utils.Log;
-import com.github.javaparser.utils.Pair;
 import com.google.common.collect.ImmutableList;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -208,6 +214,9 @@ public class TypeExtractor extends DefaultVisitorAdapter {
         ResolvedType elseExpr =
                 JavaParserFacade.withoutInferenceBounds(facade.getType(node.getElseExpr(), solveLambdas));
 
+        thenExpr = inferFromOtherOperand(node.getThenExpr(), thenExpr, elseExpr);
+        elseExpr = inferFromOtherOperand(node.getElseExpr(), elseExpr, thenExpr);
+
         // If one of the operands is null and the other one is primitive, or if the operands are not both boolean nor
         // both
         // numeric, then the primitive operand is boxed (JLS 15.25, tables 15.25-A to E)
@@ -226,6 +235,60 @@ public class TypeExtractor extends DefaultVisitorAdapter {
             // There is nothing to do because, for the moment, we want to run actual implementation
         }
         return thenExpr;
+    }
+
+    /**
+     * The type of an operand such as {@code Collections.emptyList()} is not known by itself, but usually the operands
+     * have the same type.
+     */
+    private ResolvedType inferFromOtherOperand(Expression operand, ResolvedType type, ResolvedType otherType) {
+        if (isDiamond(operand)
+                && type.isReferenceType()
+                && type.asReferenceType().isRawType()) {
+            type = type.asReferenceType()
+                    .getTypeDeclaration()
+                    .<ResolvedType>map(ReferenceTypeImpl::undeterminedParameters)
+                    .orElse(type);
+        }
+        List<ResolvedTypeParameterDeclaration> typeParameters =
+                UndeterminedTypeParameters.of(operand, type, typeSolver);
+        if (typeParameters.isEmpty()) {
+            return type;
+        }
+        try {
+            InferenceContext inferenceContext = MethodInference.of(typeParameters, typeSolver);
+            // The operand can be of a subtype: b ? list : new ArrayList<>()
+            inferenceContext.addPair(ancestorLike(otherType, type), otherType);
+            return inferenceContext.resolve(inferenceContext.addSingle(type));
+        } catch (ConflictingGenericTypesException e) {
+            return type;
+        }
+    }
+
+    private static boolean isDiamond(Expression expression) {
+        if (expression.isEnclosedExpr()) {
+            return isDiamond(expression.asEnclosedExpr().getInner());
+        }
+        return expression.isObjectCreationExpr()
+                && expression.asObjectCreationExpr().getType().isUsingDiamondOperator();
+    }
+
+    /**
+     * @return the ancestor of the type that has the same declaration as the other type, or the type itself
+     */
+    private static ResolvedType ancestorLike(ResolvedType otherType, ResolvedType type) {
+        if (!type.isReferenceType() || !otherType.isReferenceType()) {
+            return type;
+        }
+        String qualifiedName = otherType.asReferenceType().getQualifiedName();
+        if (type.asReferenceType().getQualifiedName().equals(qualifiedName)) {
+            return type;
+        }
+        return type.asReferenceType().getAllAncestors().stream()
+                .filter(ancestor -> ancestor.getQualifiedName().equals(qualifiedName))
+                .<ResolvedType>map(ancestor -> ancestor)
+                .findFirst()
+                .orElse(type);
     }
 
     private static boolean isConvertibleToPrimitive(ResolvedType type) {
@@ -309,7 +372,7 @@ public class TypeExtractor extends DefaultVisitorAdapter {
             }
         }
         if (value.isPresent()) {
-            return withoutLowerBound(value.get().getType());
+            return upperBound(value.get().getType());
         }
         throw new UnsolvedSymbolException(node.getName().getId());
     }
@@ -369,18 +432,31 @@ public class TypeExtractor extends DefaultVisitorAdapter {
         MethodUsage ref = facade.solveMethodAsUsage(node);
         Log.trace("getType on method call %s resolved to %s", () -> node, () -> ref);
         Log.trace("getType on method call %s return type is %s", () -> node, ref::returnType);
-        return withoutLowerBound(ref.returnType());
+        ResolvedType returnType = ref.returnType();
+        if (returnType.isWildcard() && !returnType.asWildcard().isBounded()) {
+            // Something is known if the type parameter has bounds, e.g. for an Enum<?>
+            ResolvedType declaredType = ref.getDeclaration().getReturnType();
+            boolean hasBounds = declaredType.isTypeVariable()
+                    && declaredType.asTypeParameter().getBounds().stream()
+                            .anyMatch(bound -> !bound.getType().isReferenceType()
+                                    || !bound.getType().asReferenceType().isJavaLangObject());
+            return hasBounds ? declaredType : returnType;
+        }
+        return upperBound(returnType);
         // the type is the return type of the method
     }
 
     /**
-     * What is read from a {@code List<? super Integer>} is only known to be an Object, as a consequence of the capture
-     * conversion (JLS 5.1.10).
+     * What is read from a {@code List<? super Integer>} is only known to be an Object, and what is read from a
+     * {@code List<? extends Integer>} is an Integer, as a consequence of the capture conversion (JLS 5.1.10).
      */
-    private ResolvedType withoutLowerBound(ResolvedType type) {
-        return type.isWildcard() && type.asWildcard().isSuper()
-                ? new ReferenceTypeImpl(typeSolver.getSolvedJavaLangObject())
-                : type;
+    private ResolvedType upperBound(ResolvedType type) {
+        if (type.isWildcard() && type.asWildcard().isBounded()) {
+            return type.asWildcard().isExtends()
+                    ? type.asWildcard().getBoundedType()
+                    : new ReferenceTypeImpl(typeSolver.getSolvedJavaLangObject());
+        }
+        return type;
     }
 
     @Override
@@ -543,7 +619,36 @@ public class TypeExtractor extends DefaultVisitorAdapter {
 
     @Override
     public ResolvedType visit(ObjectCreationExpr node, Boolean solveLambdas) {
-        return facade.convertToUsage(node.getType());
+        ResolvedType type = facade.convertToUsage(node.getType());
+        if (node.getType().isUsingDiamondOperator()
+                && !node.getArguments().isEmpty()
+                && type.isReferenceType()
+                && node.getArguments().stream()
+                        .noneMatch(argument -> argument.isLambdaExpr() || argument.isMethodReferenceExpr())) {
+            return inferDiamond(node, type.asReferenceType());
+        }
+        return type;
+    }
+
+    private ResolvedType inferDiamond(ObjectCreationExpr node, ResolvedReferenceType type) {
+        try {
+            SymbolReference<ResolvedConstructorDeclaration> constructor = facade.solve(node);
+            if (constructor.isSolved() && type.getTypeDeclaration().isPresent()) {
+                List<ResolvedType> argumentTypes = new ArrayList<>();
+                node.getArguments().forEach(argument -> argumentTypes.add(facade.getType(argument)));
+                return MethodInference.inferDiamond(
+                                constructor.getCorrespondingDeclaration(),
+                                argumentTypes,
+                                node.getArguments(),
+                                typeSolver)
+                        .<ResolvedType>map(typeArguments ->
+                                new ReferenceTypeImpl(type.getTypeDeclaration().get(), typeArguments))
+                        .orElse(type);
+            }
+        } catch (UnsolvedSymbolException | ConflictingGenericTypesException e) {
+            // The class is known even if the arguments are not
+        }
+        return type;
     }
 
     @Override
@@ -694,6 +799,21 @@ public class TypeExtractor extends DefaultVisitorAdapter {
                 "The type of a lambda expr depends on the position and its return value");
     }
 
+    /**
+     * Infers the type variables of the type of a lambda or of a method reference from what it returns.
+     */
+    private ResolvedType inferFromReturnType(
+            ResolvedType functionalInterface, ResolvedType formalType, ResolvedType actualType) {
+        InferenceContext inferenceContext = new InferenceContext(typeSolver);
+        try {
+            inferenceContext.addPair(formalType, actualType);
+        } catch (ConflictingGenericTypesException e) {
+            // It returns something else than it should: that does not change its type
+            return functionalInterface;
+        }
+        return inferenceContext.resolve(inferenceContext.addSingle(functionalInterface));
+    }
+
     private ResolvedType resolveLambda(LambdaExpr node, ResolvedType result) {
         // We need to replace the type variables
         Context ctx = JavaParserFactory.getContext(node, typeSolver);
@@ -709,20 +829,9 @@ public class TypeExtractor extends DefaultVisitorAdapter {
         // We should find out which is the functional method (e.g., apply) and replace the params of the
         // solveLambdas with it, to derive so the values. We should also consider the value returned by the
         // lambdas
-        Optional<MethodUsage> functionalMethod = FunctionalInterfaceLogic.getFunctionalMethod(result);
+        Optional<MethodUsage> functionalMethod = FunctionalInterfaceLogic.getParametrizedFunctionalMethod(result);
         if (functionalMethod.isPresent()) {
             LambdaExpr lambdaExpr = node;
-
-            InferenceContext lambdaCtx = new InferenceContext(typeSolver);
-            InferenceContext funcInterfaceCtx = new InferenceContext(typeSolver);
-
-            // At this point parameterType
-            // if Function<T=? super Stream.T, ? extends map.R>
-            // we should replace Stream.T
-            ResolvedType functionalInterfaceType = ReferenceTypeImpl.undeterminedParameters(
-                    functionalMethod.get().getDeclaration().declaringType());
-
-            lambdaCtx.addPair(result, functionalInterfaceType);
 
             ResolvedType actualType;
 
@@ -760,17 +869,12 @@ public class TypeExtractor extends DefaultVisitorAdapter {
 
             ResolvedType formalType = functionalMethod.get().returnType();
 
-            // Infer the functional interfaces' return vs actual type
-            funcInterfaceCtx.addPair(formalType, actualType);
-            // Substitute to obtain a new type
-            ResolvedType functionalTypeWithReturn =
-                    funcInterfaceCtx.resolve(funcInterfaceCtx.addSingle(functionalInterfaceType));
-
             // if the functional method returns void anyway
             // we don't need to bother inferring types
             if (!(formalType instanceof ResolvedVoidType)) {
-                lambdaCtx.addPair(result, functionalTypeWithReturn);
-                result = lambdaCtx.resolve(lambdaCtx.addSingle(result));
+                // If the type is Function<? super Stream.T, ? extends map.R> it returns ? extends map.R, so the actual
+                // type gives map.R
+                result = inferFromReturnType(result, formalType, actualType);
             }
         }
         return result;
@@ -850,14 +954,10 @@ public class TypeExtractor extends DefaultVisitorAdapter {
                 // We should find out which is the functional method (e.g., apply) and replace the params of the
                 // solveLambdas with it, to derive so the values. We should also consider the value returned by the
                 // lambdas
-                Optional<MethodUsage> functionalMethodOpt = FunctionalInterfaceLogic.getFunctionalMethod(result);
+                Optional<MethodUsage> functionalMethodOpt =
+                        FunctionalInterfaceLogic.getParametrizedFunctionalMethod(result);
                 if (functionalMethodOpt.isPresent()) {
                     MethodUsage functionalMethod = functionalMethodOpt.get();
-
-                    for (Pair<ResolvedTypeParameterDeclaration, ResolvedType> typeParamDecl :
-                            result.asReferenceType().getTypeParametersMap()) {
-                        functionalMethod = functionalMethod.replaceTypeParameter(typeParamDecl.a, typeParamDecl.b);
-                    }
 
                     // replace wildcards
                     for (int i = 0; i < functionalMethod.getNoParams(); i++) {
@@ -877,9 +977,7 @@ public class TypeExtractor extends DefaultVisitorAdapter {
                                 .returnType();
                         ResolvedType formalType = functionalMethod.returnType();
 
-                        InferenceContext inferenceContext = new InferenceContext(typeSolver);
-                        inferenceContext.addPair(formalType, actualType);
-                        result = inferenceContext.resolve(inferenceContext.addSingle(result));
+                        result = inferFromReturnType(result, formalType, actualType);
                     }
                 }
 

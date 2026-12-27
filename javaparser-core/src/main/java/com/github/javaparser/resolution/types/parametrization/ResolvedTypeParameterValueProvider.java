@@ -49,18 +49,8 @@ public interface ResolvedTypeParameterValueProvider {
         }
         if (type.isTypeVariable()) {
             ResolvedTypeParameterDeclaration typeParameter = type.asTypeParameter();
-            if (typeParameter.declaredOnType()) {
-                Optional<ResolvedType> typeParam = typeParamValue(typeParameter);
-                if (typeParam.isPresent()) {
-                    ResolvedType resolvedTypeParam = typeParam.get();
-                    // Try to avoid an infinite loop when the type is a wildcard type bounded by a type variable like "?
-                    // super T"
-                    if (resolvedTypeParam.isWildcard() && (!resolvedTypeParam.asWildcard().equals(ResolvedWildcard.UNBOUNDED) && type.equals(resolvedTypeParam.asWildcard().getBoundedType()))) {
-                        return type;
-                    }
-                    type = resolvedTypeParam;
-                }
-            }
+            // The type variables of the value are not replaced in turn: they are not the ones of this type
+            return typeParameter.declaredOnType() ? typeParamValue(typeParameter).orElse(type) : type;
         }
         if (type.isWildcard() && type.asWildcard().isBounded()) {
             if (type.asWildcard().isExtends()) {

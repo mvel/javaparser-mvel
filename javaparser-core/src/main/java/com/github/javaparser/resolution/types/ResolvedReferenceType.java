@@ -173,7 +173,7 @@ public abstract class ResolvedReferenceType implements ResolvedType, ResolvedTyp
         for (ResolvedType tp : this.typeParametersValues()) {
             ResolvedType transformedTp = tp.replaceTypeVariables(tpToReplace, replaced, inferredTypes);
             // Identity comparison on purpose
-            if (tp.isTypeVariable() && tp.asTypeVariable().describe().equals(tpToReplace.getName())) {
+            if (tp.isTypeVariable() && tp.asTypeParameter().isSameAs(tpToReplace)) {
                 inferredTypes.put(tp.asTypeParameter(), replaced);
             }
             // FIXME

@@ -157,6 +157,14 @@ public interface ResolvedTypeParameterDeclaration extends ResolvedTypeDeclaratio
     }
 
     /**
+     * Is it the same type parameter? The ones of different types and methods can have the same name, e.g. the R of
+     * Function and the one of Stream.map.
+     */
+    default boolean isSameAs(ResolvedTypeParameterDeclaration other) {
+        return this == other || getName().equals(other.getName()) && getContainerId().equals(other.getContainerId());
+    }
+
+    /**
      * The qualified name of the container.
      */
     String getContainerQualifiedName();

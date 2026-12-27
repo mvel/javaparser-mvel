@@ -22,6 +22,7 @@ package com.github.javaparser.resolution.model.typesystem;
 
 import com.github.javaparser.resolution.declarations.ResolvedTypeParameterDeclaration;
 import com.github.javaparser.resolution.types.*;
+import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
 
@@ -40,6 +41,19 @@ public class LazyType implements ResolvedType {
             concrete = provider.apply(null);
         }
         return concrete;
+    }
+
+    /**
+     * A lazy type is the same as the type it stands for.
+     */
+    @Override
+    public boolean equals(Object o) {
+        return this == o || getType().equals(o instanceof LazyType ? ((LazyType) o).getType() : o);
+    }
+
+    @Override
+    public int hashCode() {
+        return getType().hashCode();
     }
 
     @Override
@@ -130,6 +144,11 @@ public class LazyType implements ResolvedType {
     @Override
     public ResolvedType replaceTypeVariables(ResolvedTypeParameterDeclaration tp, ResolvedType replaced) {
         return getType().replaceTypeVariables(tp, replaced);
+    }
+
+    @Override
+    public boolean mention(List<ResolvedTypeParameterDeclaration> typeParameters) {
+        return getType().mention(typeParameters);
     }
 
     @Override

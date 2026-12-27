@@ -23,11 +23,18 @@ package com.github.javaparser.symbolsolver.javaparsermodel.contexts;
 
 import com.github.javaparser.resolution.Context;
 import com.github.javaparser.resolution.MethodUsage;
+import com.github.javaparser.resolution.declarations.ResolvedMethodDeclaration;
 import com.github.javaparser.resolution.declarations.ResolvedTypeDeclaration;
+import com.github.javaparser.resolution.declarations.ResolvedTypeParameterDeclaration;
+import com.github.javaparser.resolution.declarations.ResolvedTypeParametrizable;
+import com.github.javaparser.resolution.types.ResolvedReferenceType;
 import com.github.javaparser.resolution.types.ResolvedType;
+import com.github.javaparser.resolution.types.parametrization.TypeParameterSubstitution;
 import com.github.javaparser.symbolsolver.core.resolution.MethodUsageResolutionCapability;
+import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
+import java.util.stream.Collectors;
 
 /**
  * @author Federico Tomassetti
@@ -50,5 +57,39 @@ public class ContextHelper {
                     .solveMethodAsUsage(name, argumentsTypes, invokationContext, typeParameters);
         }
         throw new UnsupportedOperationException(typeDeclaration.toString());
+    }
+
+    /**
+     * The usage of a method of a type that has the given type arguments (none if it is a raw type).
+     */
+    public static MethodUsage usageOf(
+            ResolvedMethodDeclaration method,
+            ResolvedTypeParametrizable declaringType,
+            List<ResolvedType> typeArguments) {
+        return new MethodUsage(method)
+                .replaceTypeParameters(substitution(declaringType.getTypeParameters(), typeArguments));
+    }
+
+    /**
+     * The type arguments of an ancestor of a type that has the given ones: if the type is {@code A<K, V> extends B<V>}
+     * and its type arguments are {@code <String, Integer>}, the ones of B are {@code <Integer>}.
+     */
+    public static List<ResolvedType> typeArgumentsOf(
+            ResolvedReferenceType ancestor, ResolvedTypeParametrizable type, List<ResolvedType> typeArguments) {
+        if (typeArguments.size() < type.getTypeParameters().size()) {
+            // The ancestors of a raw type are raw too
+            return Collections.emptyList();
+        }
+        TypeParameterSubstitution substitution = substitution(type.getTypeParameters(), typeArguments);
+        return ancestor.typeParametersValues().stream().map(substitution::apply).collect(Collectors.toList());
+    }
+
+    private static TypeParameterSubstitution substitution(
+            List<ResolvedTypeParameterDeclaration> typeParameters, List<ResolvedType> typeArguments) {
+        TypeParameterSubstitution substitution = new TypeParameterSubstitution();
+        for (int i = 0; i < typeParameters.size() && i < typeArguments.size(); i++) {
+            substitution.add(typeParameters.get(i), typeArguments.get(i));
+        }
+        return substitution;
     }
 }

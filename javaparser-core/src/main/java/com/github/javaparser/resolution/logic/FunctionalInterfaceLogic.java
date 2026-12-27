@@ -24,6 +24,7 @@ import com.github.javaparser.resolution.MethodUsage;
 import com.github.javaparser.resolution.declarations.ResolvedReferenceTypeDeclaration;
 import com.github.javaparser.resolution.types.ResolvedReferenceType;
 import com.github.javaparser.resolution.types.ResolvedType;
+import com.github.javaparser.resolution.types.parametrization.TypeParameterSubstitution;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.lang.reflect.Parameter;
@@ -106,6 +107,17 @@ public final class FunctionalInterfaceLogic {
             return functionalInterface;
         }
         return functionalInterface.getAllAncestors().stream().filter(ancestor -> ancestor.getQualifiedName().equals(declaringType)).findFirst().orElse(functionalInterface);
+    }
+
+    /**
+     * Get the functional method defined by the type, if any, with the types that it has for the type arguments of the
+     * type: the one of {@code Function<String, Integer>} takes a String and returns an Integer.
+     */
+    public static Optional<MethodUsage> getParametrizedFunctionalMethod(ResolvedType type) {
+        return getFunctionalMethod(type).map(method -> {
+            ResolvedReferenceType methodType = getDeclaringType(type.asReferenceType(), method);
+            return methodType.isRawType() ? method : method.replaceTypeParameters(TypeParameterSubstitution.of(methodType.getTypeParametersMap()));
+        });
     }
 
     private static boolean canOverride(MethodUsage method, MethodUsage other) {

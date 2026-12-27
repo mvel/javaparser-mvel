@@ -26,20 +26,19 @@ import com.github.javaparser.resolution.MethodUsage;
 import com.github.javaparser.resolution.TypeSolver;
 import com.github.javaparser.resolution.declarations.ResolvedMethodDeclaration;
 import com.github.javaparser.resolution.declarations.ResolvedReferenceTypeDeclaration;
-import com.github.javaparser.resolution.declarations.ResolvedTypeParameterDeclaration;
 import com.github.javaparser.resolution.logic.MethodResolutionLogic;
 import com.github.javaparser.resolution.model.SymbolReference;
 import com.github.javaparser.resolution.model.typesystem.ReferenceTypeImpl;
 import com.github.javaparser.resolution.types.ResolvedReferenceType;
 import com.github.javaparser.resolution.types.ResolvedType;
-import com.github.javaparser.resolution.types.ResolvedTypeVariable;
+import com.github.javaparser.symbolsolver.javaparsermodel.contexts.ContextHelper;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Predicate;
-import java.util.stream.Collectors;
 
 /**
  * @author Federico Tomassetti
@@ -107,11 +106,12 @@ class ReflectionMethodResolutionLogic {
         List<MethodUsage> methods = new ArrayList<>();
         for (Method method : ReflectionMembers.publicMethods(clazz, name)) {
             ResolvedMethodDeclaration methodDeclaration = new ReflectionMethodDeclaration(method, typeSolver);
-            MethodUsage methodUsage = replaceParams(typeParameterValues, scopeType, methodDeclaration);
+            MethodUsage methodUsage = ContextHelper.usageOf(methodDeclaration, scopeType, typeParameterValues);
             methods.add(methodUsage);
         }
 
         List<ResolvedReferenceType> ancestors = scopeType.getAncestors();
+        ResolvedReferenceType scope = new ReferenceTypeImpl(scopeType, typeParameterValues);
 
         for (ResolvedReferenceType ancestor : ancestors) {
             if (ancestor.getTypeDeclaration().isPresent()) {
@@ -121,8 +121,10 @@ class ReflectionMethodResolutionLogic {
                         MethodResolutionLogic.solveMethodInType(ancestorTypeDeclaration, name, argumentsTypes);
                 if (ref.isSolved()) {
                     ResolvedMethodDeclaration correspondingDeclaration = ref.getCorrespondingDeclaration();
-                    MethodUsage methodUsage =
-                            replaceParams(typeParameterValues, ancestorTypeDeclaration, correspondingDeclaration);
+                    MethodUsage methodUsage = ContextHelper.usageOf(
+                            correspondingDeclaration,
+                            correspondingDeclaration.declaringType(),
+                            typeArgumentsOf(correspondingDeclaration.declaringType(), scope));
                     methods.add(methodUsage);
                 }
             }
@@ -136,47 +138,23 @@ class ReflectionMethodResolutionLogic {
                 SymbolReference<ResolvedMethodDeclaration> ref =
                         MethodResolutionLogic.solveMethodInType(optionalObjectClass.get(), name, argumentsTypes);
                 if (ref.isSolved()) {
-                    MethodUsage usage = replaceParams(
-                            typeParameterValues, optionalObjectClass.get(), ref.getCorrespondingDeclaration());
-                    methods.add(usage);
+                    methods.add(new MethodUsage(ref.getCorrespondingDeclaration()));
                 }
             }
         }
 
-        final List<ResolvedType> finalTypeParameterValues = typeParameterValues;
-        argumentsTypes = argumentsTypes.stream()
-                .map((pt) -> {
-                    int i = 0;
-                    for (ResolvedTypeParameterDeclaration tp : scopeType.getTypeParameters()) {
-                        pt = pt.replaceTypeVariables(tp, finalTypeParameterValues.get(i));
-                        i++;
-                    }
-                    return pt;
-                })
-                .collect(Collectors.toList());
         return MethodResolutionLogic.findMostApplicableUsage(methods, name, argumentsTypes, typeSolver);
     }
 
-    private static MethodUsage replaceParams(
-            List<ResolvedType> typeParameterValues,
-            ResolvedReferenceTypeDeclaration typeParametrizable,
-            ResolvedMethodDeclaration methodDeclaration) {
-        MethodUsage methodUsage = new MethodUsage(methodDeclaration);
-        int i = 0;
-
-        // Only replace if we have enough values provided
-        if (typeParameterValues.size() == typeParametrizable.getTypeParameters().size()) {
-            for (ResolvedTypeParameterDeclaration tp : typeParametrizable.getTypeParameters()) {
-                methodUsage = methodUsage.replaceTypeParameter(tp, typeParameterValues.get(i));
-                i++;
-            }
-        }
-
-        for (ResolvedTypeParameterDeclaration methodTypeParameter : methodDeclaration.getTypeParameters()) {
-            methodUsage = methodUsage.replaceTypeParameter(
-                    methodTypeParameter, new ResolvedTypeVariable(methodTypeParameter));
-        }
-
-        return methodUsage;
+    /**
+     * @return the type arguments of the ancestor with the given declaration, that can be an indirect one
+     */
+    private static List<ResolvedType> typeArgumentsOf(
+            ResolvedReferenceTypeDeclaration declaration, ResolvedReferenceType type) {
+        return type.getAllAncestors().stream()
+                .filter(ancestor -> ancestor.getQualifiedName().equals(declaration.getQualifiedName()))
+                .findFirst()
+                .map(ResolvedReferenceType::typeParametersValues)
+                .orElse(Collections.emptyList());
     }
 }

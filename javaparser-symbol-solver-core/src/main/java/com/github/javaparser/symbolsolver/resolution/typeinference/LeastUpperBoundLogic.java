@@ -67,7 +67,7 @@ public class LeastUpperBoundLogic {
         Set<ResolvedType> resolvedTypes = types.stream()
                 .filter(type -> !(type instanceof NullType))
                 .map(type -> concreteType(type))
-                .collect(Collectors.toSet());
+                .collect(Collectors.toCollection(LinkedHashSet::new));
 
         // reduces the set in the presence of enumeration type because members are
         // not equal and they do not have an explicit super type.
@@ -554,6 +554,6 @@ public class LeastUpperBoundLogic {
     }
 
     private Set<ResolvedType> toSet(ResolvedType... resolvedTypes) {
-        return new HashSet<>(Arrays.asList(resolvedTypes));
+        return new LinkedHashSet<>(Arrays.asList(resolvedTypes));
     }
 }

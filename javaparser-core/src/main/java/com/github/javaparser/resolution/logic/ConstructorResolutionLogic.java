@@ -99,7 +99,7 @@ public class ConstructorResolutionLogic {
             ResolvedType expectedType = constructor.getParam(i).getType();
             ResolvedType actualType = argumentsTypes.get(i);
             if ((expectedType.isTypeVariable() && !(expectedType.isWildcard())) && expectedType.asTypeParameter().declaredOnMethod()) {
-                matchedParameters.put(expectedType.asTypeParameter().getName(), actualType);
+                matchedParameters.put(expectedType.asTypeParameter().getQualifiedName(), actualType);
                 continue;
             }
             boolean isAssignableWithoutSubstitution = expectedType.isAssignableBy(actualType) || (constructor.getParam(i).isVariadic() && new ResolvedArrayType(expectedType).isAssignableBy(actualType));

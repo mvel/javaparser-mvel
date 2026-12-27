@@ -192,7 +192,7 @@ public interface ResolvedType {
      * Does this type mention at all, directly or indirectly, the given type parameters?
      */
     default boolean mention(List<ResolvedTypeParameterDeclaration> typeParameters) {
-        throw new UnsupportedOperationException(this.getClass().getCanonicalName());
+        return false;
     }
 
     // /

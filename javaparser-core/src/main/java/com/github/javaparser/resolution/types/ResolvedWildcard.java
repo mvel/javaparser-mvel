@@ -54,10 +54,18 @@ public class ResolvedWildcard implements ResolvedType {
     }
 
     public static ResolvedWildcard superBound(ResolvedType type) {
+        if (type.isWildcard() && type.asWildcard().isBounded()) {
+            // The bound is a type that matches the wildcard, and is known only by means of its own bound
+            return superBound(type.asWildcard().getBoundedType());
+        }
         return new ResolvedWildcard(BoundType.SUPER, type);
     }
 
     public static ResolvedWildcard extendsBound(ResolvedType type) {
+        if (type.isWildcard()) {
+            // What extends a type that extends T also extends T. Nothing is known if it extends a supertype of T
+            return type.asWildcard().isExtends() ? type.asWildcard() : UNBOUNDED;
+        }
         return new ResolvedWildcard(BoundType.EXTENDS, type);
     }
 

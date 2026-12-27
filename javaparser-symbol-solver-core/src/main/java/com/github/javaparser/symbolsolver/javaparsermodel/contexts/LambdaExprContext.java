@@ -39,9 +39,7 @@ import com.github.javaparser.resolution.logic.InferenceContext;
 import com.github.javaparser.resolution.logic.MethodResolutionLogic;
 import com.github.javaparser.resolution.model.SymbolReference;
 import com.github.javaparser.resolution.model.Value;
-import com.github.javaparser.resolution.model.typesystem.ReferenceTypeImpl;
 import com.github.javaparser.resolution.types.ResolvedLambdaConstraintType;
-import com.github.javaparser.resolution.types.ResolvedReferenceType;
 import com.github.javaparser.resolution.types.ResolvedType;
 import com.github.javaparser.symbolsolver.javaparsermodel.JavaParserFacade;
 import com.github.javaparser.symbolsolver.javaparsermodel.JavaParserFactory;
@@ -85,18 +83,10 @@ public class LambdaExprContext extends ExpressionContext<LambdaExpr> {
 
                         // Get the functional method in order for us to resolve it's type arguments properly
                         Optional<MethodUsage> functionalMethodOpt =
-                                FunctionalInterfaceLogic.getFunctionalMethod(lambdaType);
+                                FunctionalInterfaceLogic.getParametrizedFunctionalMethod(lambdaType);
                         if (functionalMethodOpt.isPresent()) {
                             MethodUsage functionalMethod = functionalMethodOpt.get();
                             InferenceContext inferenceContext = new InferenceContext(typeSolver);
-
-                            // Resolve each type variable of the lambda, and use this later to infer the type of each
-                            // implicit parameter
-                            ResolvedReferenceType declaringType = FunctionalInterfaceLogic.getDeclaringType(
-                                    lambdaType.asReferenceType(), functionalMethod);
-                            declaringType.getTypeDeclaration().ifPresent(typeDeclaration -> {
-                                inferenceContext.addPair(declaringType, new ReferenceTypeImpl(typeDeclaration));
-                            });
 
                             // --- Outer-context type parameter inference for static generic methods ---
                             //

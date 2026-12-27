@@ -44,6 +44,7 @@ import com.github.javaparser.resolution.model.typesystem.ReferenceTypeImpl;
 import com.github.javaparser.resolution.types.ResolvedPrimitiveType;
 import com.github.javaparser.resolution.types.ResolvedReferenceType;
 import com.github.javaparser.resolution.types.ResolvedType;
+import com.github.javaparser.resolution.types.parametrization.TypeParameterSubstitution;
 import com.github.javaparser.symbolsolver.JavaSymbolSolver;
 import com.github.javaparser.symbolsolver.javaparsermodel.contexts.ClassOrInterfaceDeclarationExtendsContext;
 import com.github.javaparser.symbolsolver.javaparsermodel.contexts.CompilationUnitContext;
@@ -51,6 +52,7 @@ import com.github.javaparser.symbolsolver.javaparsermodel.contexts.FieldAccessCo
 import com.github.javaparser.symbolsolver.javaparsermodel.declarations.JavaParserAnonymousClassDeclaration;
 import com.github.javaparser.symbolsolver.javaparsermodel.declarations.JavaParserEnumDeclaration;
 import com.github.javaparser.symbolsolver.resolution.SymbolSolver;
+import com.github.javaparser.symbolsolver.resolution.typeinference.MethodInference;
 import com.github.javaparser.symbolsolver.resolution.typesolvers.ReflectionTypeSolver;
 import com.github.javaparser.utils.Log;
 import com.google.common.collect.MapMaker;
@@ -534,7 +536,39 @@ public class JavaParserFacade {
                         .isSolved();
     }
 
+    /**
+     * @param paramTypes the types of the parameters of the function type
+     * @return the referenced method, with its type parameters and the ones of its type inferred (JLS §15.13.1)
+     */
     public MethodUsage toMethodUsage(MethodReferenceExpr methodReferenceExpr, List<ResolvedType> paramTypes) {
+        ResolvedMethodDeclaration method =
+                findReferencedMethod(methodReferenceExpr, paramTypes).getDeclaration();
+        Expression scope = methodReferenceExpr.getScope();
+        ResolvedType receiver = withoutInferenceBounds(getType(scope));
+        List<ResolvedType> argumentTypes = paramTypes;
+        if (scope.isTypeExpr() && !denotesExpression(scope.asTypeExpr()) && !method.isStatic()) {
+            // The first parameter is the receiver, and gives the type arguments that Map.Entry::getKey does not have
+            Type scopeType = scope.asTypeExpr().getType();
+            boolean hasTypeArguments = scopeType.isClassOrInterfaceType()
+                    && scopeType.asClassOrInterfaceType().getTypeArguments().isPresent();
+            if (!hasTypeArguments && !paramTypes.isEmpty()) {
+                receiver = withoutInferenceBounds(paramTypes.get(0));
+            }
+            argumentTypes = paramTypes.subList(Math.min(1, paramTypes.size()), paramTypes.size());
+        }
+        TypeParameterSubstitution typeArguments = new TypeParameterSubstitution();
+        if (receiver.isReferenceType() && !receiver.asReferenceType().isRawType()) {
+            for (ResolvedTypeParameterDeclaration typeParameter :
+                    method.declaringType().getTypeParameters()) {
+                receiver.asReferenceType()
+                        .typeParamValue(typeParameter)
+                        .ifPresent(type -> typeArguments.add(typeParameter, type));
+            }
+        }
+        return MethodInference.infer(method, typeArguments, argumentTypes, Collections.emptyList(), typeSolver);
+    }
+
+    private MethodUsage findReferencedMethod(MethodReferenceExpr methodReferenceExpr, List<ResolvedType> paramTypes) {
         // JLS §15.13.1: "A method reference expression consists of a ReferenceType or Primary,
         // followed by :: and a method name."
         // We need to evaluate the scope to determine what we're referencing.

@@ -29,6 +29,7 @@ import com.github.javaparser.resolution.declarations.ResolvedTypeParametrizable;
 import com.github.javaparser.resolution.model.typesystem.ReferenceTypeImpl;
 import com.github.javaparser.resolution.types.ResolvedReferenceType;
 import java.lang.reflect.Constructor;
+import java.lang.reflect.Executable;
 import java.lang.reflect.GenericDeclaration;
 import java.lang.reflect.Method;
 import java.lang.reflect.TypeVariable;
@@ -62,25 +63,34 @@ public class ReflectionTypeParameter implements ResolvedTypeParameterDeclaration
     @Override
     public boolean equals(Object o) {
         if (this == o) return true;
-        if (!(o instanceof ResolvedTypeParameterDeclaration)) return false;
+        return o instanceof ResolvedTypeParameterDeclaration && isSameAs((ResolvedTypeParameterDeclaration) o);
+    }
 
-        ResolvedTypeParameterDeclaration that = (ResolvedTypeParameterDeclaration) o;
+    @Override
+    public boolean isSameAs(ResolvedTypeParameterDeclaration other) {
+        if (other instanceof ReflectionTypeParameter) {
+            TypeVariable<?> otherVariable = ((ReflectionTypeParameter) other).typeVariable;
+            if (typeVariable.equals(otherVariable)) {
+                return true;
+            }
+            if (classLoaderOf(typeVariable) == classLoaderOf(otherVariable)) {
+                // There is no need to describe the methods that declare them, which takes longer
+                return false;
+            }
+        }
+        return ResolvedTypeParameterDeclaration.super.isSameAs(other);
+    }
 
-        if (!getQualifiedName().equals(that.getQualifiedName())) {
-            return false;
-        }
-        if (declaredOnType() == that.declaredOnType()) {
-            return true;
-        }
-        // TODO check bounds
-        return declaredOnMethod() == that.declaredOnMethod();
+    private static ClassLoader classLoaderOf(TypeVariable<?> typeVariable) {
+        GenericDeclaration declaration = typeVariable.getGenericDeclaration();
+        Class<?> declaringClass =
+                declaration instanceof Class ? (Class<?>) declaration : ((Executable) declaration).getDeclaringClass();
+        return declaringClass.getClassLoader();
     }
 
     @Override
     public int hashCode() {
-        int result = typeVariable.hashCode();
-        result = 31 * result + container.hashCode();
-        return result;
+        return getName().hashCode();
     }
 
     @Override
