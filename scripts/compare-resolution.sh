@@ -18,7 +18,7 @@ OUT=${OUT:-$(mktemp -d)}
 RUNS=${RUNS:-3}
 COMPARISON=com.github.javaparser.symbolsolver.benchmark.ResolutionComparison
 FILE=$PWD/javaparser-symbol-solver-testing/src/test/java/$(echo $COMPARISON | tr . /).java
-LIBRARIES=$(find "${MAVEN_REPO:-$HOME/.m2/repository}" -name 'guava-33.6.0-jre.jar' -o -name 'javassist-3.31.0-GA.jar' \
+LIBRARIES=$(find "${MAVEN_REPO:-$HOME/.m2/repository}" -name 'guava-33.*-jre.jar' -o -name 'javassist-3.31.0-GA.jar' \
     -o -name 'failureaccess-1.0.3.jar' -o -name 'checker-qual-3*.jar' | paste -sd: -)${LIBS:+:$LIBS}
 mkdir -p "$OUT/comparison"
 OLD=$OUT/$(git rev-parse --short "$1")
