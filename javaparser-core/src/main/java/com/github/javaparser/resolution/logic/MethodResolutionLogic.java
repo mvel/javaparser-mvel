@@ -126,6 +126,8 @@ public class MethodResolutionLogic {
             // If it is not variadic, and the number of parameters/arguments are unequal -- this is not a match.
             return false;
         }
+        // Are the values of the variadic parameter passed one by one, instead of in an array?
+        boolean variadicArgumentsAreGrouped = methodIsDeclaredWithVariadicParameter && (countOfNeedleArgumentsPassed != countOfMethodParametersDeclared || !needleArgumentTypes.get(countOfNeedleArgumentsPassed - 1).isArray());
         if (methodIsDeclaredWithVariadicParameter) {
             if (countOfNeedleArgumentsPassed <= (countOfMethodParametersDeclared - 2)) {
                 // If it is variadic, and the number of arguments are short by **two or more** -- this is not a match.
@@ -154,6 +156,9 @@ public class MethodResolutionLogic {
                         argumentIsAssignableToVariadicComponentType = isBoxingCompatibleWithTypeSolver(variadicComponentType, currentArgumentType, typeSolver);
                     }
                     if (!argumentIsAssignableToVariadicComponentType) {
+                        argumentIsAssignableToVariadicComponentType = isAssignableByInferringTypeParameters(methodDeclaration.getLastParam().getType().asArrayType().getComponentType(), currentArgumentType, new HashMap<>());
+                    }
+                    if (!argumentIsAssignableToVariadicComponentType) {
                         return false;
                     }
                 }
@@ -179,18 +184,32 @@ public class MethodResolutionLogic {
                 matchedParameters.put(expectedDeclaredType.asTypeParameter().getName(), actualArgumentType);
                 continue;
             }
+            if (isParameterOfType(expectedDeclaredType) && isOutOfBounds(expectedDeclaredType, actualArgumentType)) {
+                return false;
+            }
             // if this is a variable arity method and we are trying to evaluate the last parameter
             // then we consider that an array of objects can be assigned by any array
             // for example:
             // The method call expression String.format("%d", new int[] {1})
             // must refer to the method String.format(String, Object...)
             // even if an array of primitive type cannot be assigned to an array of Object
-            if (methodDeclaration.getParam(i).isVariadic() && (i == countOfMethodParametersDeclared - 1) && isArrayOfObject(expectedDeclaredType) && actualArgumentType.isArray()) {
+            // It is the same for a type variable: Arrays.asList(new int[] {1}) is a List<int[]>
+            if (methodDeclaration.getParam(i).isVariadic() && (i == countOfMethodParametersDeclared - 1) && (isArrayOfObject(expectedDeclaredType) || isArrayOfTypeVariable(expectedDeclaredType)) && actualArgumentType.isArray()) {
                 continue;
             }
             boolean isAssignableWithoutSubstitution = expectedDeclaredType.isAssignableBy(actualArgumentType) || (methodDeclaration.getParam(i).isVariadic() && convertToVariadicParameter(expectedDeclaredType).isAssignableBy(actualArgumentType));
             if (!isAssignableWithoutSubstitution && expectedDeclaredType.isReferenceType() && actualArgumentType.isReferenceType()) {
                 isAssignableWithoutSubstitution = isAssignableMatchTypeParameters(expectedDeclaredType.asReferenceType(), actualArgumentType.asReferenceType(), matchedParameters);
+            }
+            if (!isAssignableWithoutSubstitution && expectedDeclaredType.isArray() && actualArgumentType.isArray()) {
+                // e.g. the variable arity parameter Class<T>... with an argument of type Class<String>
+                ResolvedType expectedComponentType = expectedDeclaredType;
+                ResolvedType actualComponentType = actualArgumentType;
+                while (expectedComponentType.isArray() && actualComponentType.isArray()) {
+                    expectedComponentType = expectedComponentType.asArrayType().getComponentType();
+                    actualComponentType = actualComponentType.asArrayType().getComponentType();
+                }
+                isAssignableWithoutSubstitution = isAssignableByInferringTypeParameters(expectedComponentType, actualComponentType, matchedParameters);
             }
             if (!isAssignableWithoutSubstitution) {
                 List<ResolvedTypeParameterDeclaration> typeParameters = methodDeclaration.getTypeParameters();
@@ -200,7 +219,10 @@ public class MethodResolutionLogic {
                 }
                 if (!expectedDeclaredType.isAssignableBy(actualArgumentType)) {
                     // Check boxing/unboxing compatibility using TypeSolver
-                    if (isBoxingCompatibleWithTypeSolver(expectedDeclaredType, actualArgumentType, typeSolver)) {
+                    boolean isGroup = variadicArgumentsAreGrouped && i == countOfMethodParametersDeclared - 1 && expectedDeclaredType.isArray() && actualArgumentType.isArray();
+                    ResolvedType expectedValueType = isGroup ? expectedDeclaredType.asArrayType().getComponentType() : expectedDeclaredType;
+                    ResolvedType actualValueType = isGroup ? actualArgumentType.asArrayType().getComponentType() : actualArgumentType;
+                    if (isBoxingCompatibleWithTypeSolver(expectedValueType, actualValueType, typeSolver)) {
                         // This parameter is compatible via boxing/unboxing
                         continue;
                     }
@@ -227,6 +249,37 @@ public class MethodResolutionLogic {
             }
         }
         return !withWildcardTolerance || needForWildCardTolerance;
+    }
+
+    /**
+     * Is there an assignment of the type parameters that makes the expected generic type assignable by the actual one?
+     */
+    private static boolean isAssignableByInferringTypeParameters(ResolvedType expected, ResolvedType actual, Map<String, ResolvedType> matchedParameters) {
+        return expected.isReferenceType() && actual.isReferenceType() && !expected.asReferenceType().typeParametersValues().isEmpty() && isAssignableMatchTypeParameters(expected.asReferenceType(), actual.asReferenceType(), matchedParameters);
+    }
+
+    /**
+     * Does the type of an argument violate a bound of the type parameter? The type arguments of the bound are ignored,
+     * as they can refer to the type parameter itself.
+     */
+    private static boolean isOutOfBounds(ResolvedType typeParameter, ResolvedType actual) {
+        if (!actual.isReferenceType()) {
+            return false;
+        }
+        ResolvedReferenceType actualType = actual.asReferenceType();
+        for (ResolvedTypeParameterDeclaration.Bound bound : typeParameter.asTypeParameter().getBounds()) {
+            if (bound.isExtends() && bound.getType().isReferenceType()) {
+                String boundName = bound.getType().asReferenceType().getQualifiedName();
+                if (!boundName.equals(JAVA_LANG_OBJECT) && !actualType.getQualifiedName().equals(boundName) && actualType.getAllAncestors().stream().noneMatch(ancestor -> ancestor.getQualifiedName().equals(boundName))) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean isArrayOfTypeVariable(ResolvedType type) {
+        return type.isArray() && type.asArrayType().getComponentType().isTypeVariable();
     }
 
     private static boolean isArrayOfObject(ResolvedType type) {
@@ -622,12 +675,9 @@ public class MethodResolutionLogic {
             // Unbounded wildcard (?) - can accept anything via boxing
             return actualType.isPrimitive();
         }
-        // Handle array types (for variadic parameters)
-        if (expectedType.isArray() && actualType.isArray()) {
-            ResolvedType expectedComponent = expectedType.asArrayType().getComponentType();
-            ResolvedType actualComponent = actualType.asArrayType().getComponentType();
-            // Check if component types are boxing compatible
-            return isBoxingCompatibleWithTypeSolver(expectedComponent, actualComponent, typeSolver);
+        // The elements of an array are neither boxed nor widened: an int[] is not an Integer[], nor a long[]
+        if (expectedType.isArray() || actualType.isArray()) {
+            return false;
         }
         // Boxing (reference type expected, primitive provided)
         if (expectedType.isReferenceType() && actualType.isPrimitive()) {
@@ -1050,6 +1100,14 @@ public class MethodResolutionLogic {
             if (paramTypeB == null) {
                 return true;
             }
+            // The type parameters of the type are compared by means of their bounds: contains(N) is more specific than
+            // contains(Object) if N has a bound. That is true for the overloads only: accept(Object) overrides accept(T)
+            boolean typeParameterA = isParameterOfType(paramTypeA);
+            boolean typeParameterB = isParameterOfType(paramTypeB);
+            if (typeParameterA != typeParameterB && methodA.declaringType().getQualifiedName().equals(methodB.declaringType().getQualifiedName())) {
+                paramTypeA = typeParameterA ? leftmostBound(paramTypeA) : paramTypeA;
+                paramTypeB = typeParameterB ? leftmostBound(paramTypeB) : paramTypeB;
+            }
             // Widening primitive conversions have priority over boxing/unboxing conversions when finding the most
             // applicable method. E.g. assume we have method call foo(1) and declarations foo(long) and foo(Integer).
             // The method call will call foo(long), as it requires a widening primitive conversion from int to long
@@ -1111,6 +1169,15 @@ public class MethodResolutionLogic {
         return isMethodAMoreSpecific;
     }
 
+    private static boolean isParameterOfType(ResolvedType paramType) {
+        return paramType.isTypeVariable() && paramType.asTypeParameter().declaredOnType();
+    }
+
+    private static ResolvedType leftmostBound(ResolvedType typeVariable) {
+        List<ResolvedTypeParameterDeclaration.Bound> bounds = typeVariable.asTypeParameter().getBounds();
+        return bounds.isEmpty() ? typeVariable : bounds.get(0).getType();
+    }
+
     private static boolean isJavaLangObject(ResolvedType paramType) {
         return paramType.isReferenceType() && paramType.asReferenceType().getQualifiedName().equals("java.lang.Object");
     }
@@ -1136,7 +1203,9 @@ public class MethodResolutionLogic {
                 winningCandidate = other;
             } else {
                 if (winningCandidate.declaringType().getQualifiedName().equals(other.declaringType().getQualifiedName())) {
-                    if (!areOverride(winningCandidate, other)) {
+                    // The same method can be inherited through several types
+                    boolean sameMethod = winningCandidate.getDeclaration().getQualifiedSignature().equals(other.getDeclaration().getQualifiedSignature());
+                    if (!sameMethod && !areOverride(winningCandidate, other)) {
                         throw new MethodAmbiguityException("Ambiguous method call: cannot find a most applicable method: " + winningCandidate + ", " + other + ". First declared in " + winningCandidate.declaringType().getQualifiedName());
                     }
                 } else {

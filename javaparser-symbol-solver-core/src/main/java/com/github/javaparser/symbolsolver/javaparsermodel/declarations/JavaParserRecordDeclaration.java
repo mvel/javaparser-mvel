@@ -39,6 +39,7 @@ import com.github.javaparser.resolution.model.typesystem.LazyType;
 import com.github.javaparser.resolution.model.typesystem.ReferenceTypeImpl;
 import com.github.javaparser.resolution.types.ResolvedReferenceType;
 import com.github.javaparser.resolution.types.ResolvedType;
+import com.github.javaparser.symbolsolver.JavaSymbolSolver;
 import com.github.javaparser.symbolsolver.core.resolution.MethodUsageResolutionCapability;
 import com.github.javaparser.symbolsolver.core.resolution.SymbolResolutionCapability;
 import com.github.javaparser.symbolsolver.core.resolution.TypeVariableResolutionCapability;
@@ -177,7 +178,7 @@ public class JavaParserRecordDeclaration extends AbstractTypeDeclaration
 
                     @Override
                     public ResolvedTypeDeclaration declaringType() {
-                        return wrappedNode.resolve();
+                        return JavaParserFacade.get(typeSolver).getTypeDeclaration(wrappedNode);
                     }
 
                     @Override
@@ -187,7 +188,7 @@ public class JavaParserRecordDeclaration extends AbstractTypeDeclaration
 
                     @Override
                     public ResolvedType getType() {
-                        return parameter.getType().resolve();
+                        return JavaParserFacade.get(typeSolver).convertToUsage(parameter.getType());
                     }
 
                     @Override
@@ -286,7 +287,8 @@ public class JavaParserRecordDeclaration extends AbstractTypeDeclaration
                 if (!constructor
                         .getParam(i)
                         .getType()
-                        .equals(wrappedNode.getParameter(i).getType().resolve())) {
+                        .equals(JavaParserFacade.get(typeSolver)
+                                .convertToUsage(wrappedNode.getParameter(i).getType()))) {
                     return false;
                 }
             }
@@ -602,7 +604,7 @@ public class JavaParserRecordDeclaration extends AbstractTypeDeclaration
 
         @Override
         public ResolvedType getReturnType() {
-            return correspondingParameter.getType().resolve();
+            return JavaParserFacade.get(typeSolver).convertToUsage(correspondingParameter.getType());
         }
 
         @Override
@@ -627,7 +629,7 @@ public class JavaParserRecordDeclaration extends AbstractTypeDeclaration
 
         @Override
         public ResolvedReferenceTypeDeclaration declaringType() {
-            return recordDeclaration.resolve();
+            return JavaParserFacade.get(typeSolver).getTypeDeclaration(recordDeclaration);
         }
 
         @Override
@@ -683,7 +685,7 @@ public class JavaParserRecordDeclaration extends AbstractTypeDeclaration
 
         @Override
         public ResolvedReferenceTypeDeclaration declaringType() {
-            return recordDeclaration.resolve();
+            return JavaParserFacade.get(typeSolver).getTypeDeclaration(recordDeclaration);
         }
 
         @Override
@@ -693,8 +695,8 @@ public class JavaParserRecordDeclaration extends AbstractTypeDeclaration
 
         @Override
         public ResolvedParameterDeclaration getParam(int i) {
-            // TODO: Should this be a copy?
-            return recordDeclaration.getParameters().get(i).resolve();
+            return new JavaSymbolSolver(typeSolver)
+                    .resolveDeclaration(recordDeclaration.getParameter(i), ResolvedParameterDeclaration.class);
         }
 
         @Override

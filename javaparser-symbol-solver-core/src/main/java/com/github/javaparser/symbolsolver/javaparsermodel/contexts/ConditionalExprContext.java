@@ -50,9 +50,9 @@ public class ConditionalExprContext extends ExpressionContext<ConditionalExpr> {
         PatternVariableVisitor variableVisitor = new PatternVariableVisitor();
         PatternVariableResult patternsInScope = wrappedNode.getCondition().accept(variableVisitor, null);
 
-        if (wrappedNode.getThenExpr().containsWithinRange(child)) {
+        if (NodePositions.isWithin(wrappedNode.getThenExpr(), child)) {
             results.addAll(patternsInScope.getVariablesIntroducedIfTrue());
-        } else if (wrappedNode.getElseExpr().containsWithinRange(child)) {
+        } else if (NodePositions.isWithin(wrappedNode.getElseExpr(), child)) {
             results.addAll(patternsInScope.getVariablesIntroducedIfFalse());
         }
 

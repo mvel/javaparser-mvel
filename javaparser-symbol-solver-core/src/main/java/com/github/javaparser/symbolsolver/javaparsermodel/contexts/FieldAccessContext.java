@@ -28,6 +28,7 @@ import com.github.javaparser.ast.expr.FieldAccessExpr;
 import com.github.javaparser.ast.expr.ThisExpr;
 import com.github.javaparser.resolution.TypeSolver;
 import com.github.javaparser.resolution.declarations.*;
+import com.github.javaparser.resolution.declarations.ResolvedTypeParameterDeclaration;
 import com.github.javaparser.resolution.model.SymbolReference;
 import com.github.javaparser.resolution.model.Value;
 import com.github.javaparser.resolution.types.ResolvedPrimitiveType;
@@ -55,7 +56,7 @@ public class FieldAccessContext extends ExpressionContext<FieldAccessExpr> {
     public SymbolReference<? extends ResolvedValueDeclaration> solveSymbol(String name) {
         if (wrappedNode.getName().toString().equals(name)) {
             if (wrappedNode.getScope() instanceof ThisExpr) {
-                ResolvedType typeOfThis = JavaParserFacade.get(typeSolver).getTypeOfThisIn(wrappedNode);
+                ResolvedType typeOfThis = JavaParserFacade.get(typeSolver).getType(wrappedNode.getScope());
                 if (typeOfThis.asReferenceType().getTypeDeclaration().isPresent()) {
                     return new SymbolSolver(typeSolver)
                             .solveSymbolInType(
@@ -90,16 +91,37 @@ public class FieldAccessContext extends ExpressionContext<FieldAccessExpr> {
             if (typeOfScope.isArray() && ARRAY_LENGTH_FIELD_NAME.equals(name)) {
                 return Optional.of(new Value(ResolvedPrimitiveType.INT, ARRAY_LENGTH_FIELD_NAME));
             }
-            if (typeOfScope.isReferenceType()) {
-                return solveSymbolAsValue(name, typeOfScope.asReferenceType());
-            }
-            if (typeOfScope.isConstraint()) {
-                return solveSymbolAsValue(
-                        name, typeOfScope.asConstraintType().getBound().asReferenceType());
-            }
-            return Optional.empty();
+            return solveFieldOfType(name, typeOfScope);
         }
         return super.solveSymbolAsValue(name);
+    }
+
+    /*
+     * Look for the field in the type, or in the types that bound it.
+     */
+    private Optional<Value> solveFieldOfType(String name, ResolvedType type) {
+        if (type.isReferenceType()) {
+            return solveSymbolAsValue(name, type.asReferenceType());
+        }
+        if (type.isConstraint()) {
+            return solveFieldOfType(name, type.asConstraintType().getBound());
+        }
+        if (type.isWildcard() && type.asWildcard().isBounded()) {
+            return solveFieldOfType(name, type.asWildcard().getBoundedType());
+        }
+        if (type.isTypeVariable()) {
+            for (ResolvedTypeParameterDeclaration.Bound bound :
+                    type.asTypeParameter().getBounds()) {
+                Optional<Value> value = bound.isExtends() ? solveFieldOfType(name, bound.getType()) : Optional.empty();
+                if (value.isPresent()) {
+                    return value;
+                }
+            }
+        }
+        if (type.isUnionType()) {
+            return type.asUnionType().getCommonAncestor().flatMap(ancestor -> solveSymbolAsValue(name, ancestor));
+        }
+        return Optional.empty();
     }
 
     /*

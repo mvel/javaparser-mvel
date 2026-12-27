@@ -106,7 +106,7 @@ public abstract class AbstractJavaParserContext<N extends Node> implements Conte
         // context.
         if (parentNode instanceof MethodCallExpr) {
             MethodCallExpr parentCall = (MethodCallExpr) parentNode;
-            boolean found = parentCall.getArguments().contains(wrappedNode);
+            boolean found = NodePositions.indexOf(parentCall.getArguments(), wrappedNode) != -1;
             if (found) {
                 Node notMethod = parentNode;
                 while (notMethod instanceof MethodCallExpr) {
@@ -127,9 +127,7 @@ public abstract class AbstractJavaParserContext<N extends Node> implements Conte
         while (notMethodNode instanceof MethodCallExpr
                 || notMethodNode instanceof FieldAccessExpr
                 || (notMethodNode instanceof ObjectCreationExpr && notMethodNode.hasScope())
-                || (notMethodNode != null
-                        && notMethodNode.hasScope()
-                        && getScope(notMethodNode).equals(wrappedNode))) {
+                || (notMethodNode != null && notMethodNode.hasScope() && getScope(notMethodNode) == wrappedNode)) {
             notMethodNode = notMethodNode.getParentNode().orElse(null);
         }
         if (notMethodNode == null) {

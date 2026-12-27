@@ -132,10 +132,15 @@ public class RecordDeclarationContext extends AbstractJavaParserContext<RecordDe
     @Override
     public List<ResolvedFieldDeclaration> fieldsExposedToChild(Node child) {
         List<ResolvedFieldDeclaration> fields = new LinkedList<>();
-        fields.addAll(this.wrappedNode.resolve().getDeclaredFields());
+        fields.addAll(JavaParserFacade.get(typeSolver)
+                .getTypeDeclaration(this.wrappedNode)
+                .getDeclaredFields());
         this.wrappedNode
                 .getImplementedTypes()
-                .forEach(i -> fields.addAll(i.resolve().asReferenceType().getAllFieldsVisibleToInheritors()));
+                .forEach(i -> fields.addAll(JavaParserFacade.get(typeSolver)
+                        .convertToUsage(i)
+                        .asReferenceType()
+                        .getAllFieldsVisibleToInheritors()));
         return fields;
     }
 

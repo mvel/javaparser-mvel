@@ -59,8 +59,8 @@ public class ForStatementContext extends StatementContext<ForStmt> {
         List<TypePatternExpr> results = new LinkedList<>();
 
         boolean givenNodeIsWithinUpdate =
-                wrappedNode.getUpdate().stream().anyMatch(expr -> expr.containsWithinRange(child));
-        boolean givenNodeIsWithinBody = wrappedNode.getBody().containsWithinRange(child);
+                wrappedNode.getUpdate().stream().anyMatch(expr -> NodePositions.isWithin(expr, child));
+        boolean givenNodeIsWithinBody = NodePositions.isWithin(wrappedNode.getBody(), child);
         if ((givenNodeIsWithinUpdate || givenNodeIsWithinBody)
                 && wrappedNode.getCompare().isPresent()) {
             Expression condition = wrappedNode.getCompare().get();
@@ -109,10 +109,6 @@ public class ForStatementContext extends StatementContext<ForStmt> {
                                 JavaParserSymbolDeclaration.localVar(variableDeclarator, typeSolver));
                     }
                 }
-            } else if (!(expression instanceof AssignExpr
-                    || expression instanceof MethodCallExpr
-                    || expression instanceof UnaryExpr)) {
-                throw new UnsupportedOperationException(expression.getClass().getCanonicalName());
             }
         }
 

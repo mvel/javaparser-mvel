@@ -22,8 +22,10 @@ package com.github.javaparser.symbolsolver.javaparsermodel;
 
 import com.github.javaparser.ast.Node;
 import com.github.javaparser.ast.NodeList;
+import com.github.javaparser.ast.expr.Expression;
 import com.github.javaparser.ast.stmt.*;
 import com.github.javaparser.ast.visitor.GenericVisitorWithDefaults;
+import com.github.javaparser.resolution.TypeSolver;
 import com.github.javaparser.resolution.UnsolvedSymbolException;
 import com.github.javaparser.resolution.types.ResolvedReferenceType;
 import com.github.javaparser.resolution.types.ResolvedType;
@@ -64,6 +66,19 @@ public class NormalCompletionVisitor extends GenericVisitorWithDefaults<Boolean,
     private static String[] nonEnhancedSwitchTypes = new String[] {
         "java.lang.Byte", "java.lang.Character", "java.lang.Integer", "java.lang.Short", "java.lang.String"
     };
+
+    private final TypeSolver typeSolver;
+
+    /**
+     * The types are solved by the symbol resolver of the AST.
+     */
+    public NormalCompletionVisitor() {
+        this(null);
+    }
+
+    public NormalCompletionVisitor(TypeSolver typeSolver) {
+        this.typeSolver = typeSolver;
+    }
 
     @Override
     public Boolean defaultAction(Node n, Void unused) {
@@ -173,41 +188,7 @@ public class NormalCompletionVisitor extends GenericVisitorWithDefaults<Boolean,
      */
     @Override
     public Boolean visit(WhileStmt whileStmt, Void unused) {
-        /**
-         * FIXME: To implement this properly, constant expression evaluation would need to be implemented.
-         *  this is specifically necessary for the first statement in the docstring.
-         *
-         * Simply returning true here will only cause issues where the while statement is the only statement, or the
-         * last statement in a block for which it should be determined if it completes normally. For example, keeping
-         * in mind the rule:
-         *   A pattern variable is introduced by if (e) S iff
-         *     (i) it is introduced by e when false and
-         *     (ii) S cannot complete normally.
-         *
-         * {@code
-         * while(true) {}
-         * }
-         * cannot complete normally since
-         *   (i) the condition is a constant expression with value true and
-         *   (ii) there is no break statement that exits the loop.
-         *
-         * Therefore, in:
-         * {@code
-         * if (!(x instanceof Foo f)) {
-         *     while (true) {}
-         * }
-         * System.out.println(f);
-         * }
-         * the if statement should introduce the variable f into scope, so the f that is printed should be the pattern
-         * variable.
-         *
-         * Simply returning true in this visit method would mean that {@code while (true) {}} is erroneously considered
-         * to complete normally and this example will not be handled correctly.
-         *
-         * As long as the last statement is not the while, however, JavaParser will still handle this correctly for
-         * compiling code.
-         */
-        return true;
+        return !isTrue(whileStmt.getCondition()) || containsCorrespondingBreak(whileStmt);
     }
 
     /**
@@ -224,8 +205,7 @@ public class NormalCompletionVisitor extends GenericVisitorWithDefaults<Boolean,
      */
     @Override
     public Boolean visit(DoStmt doStmt, Void unused) {
-        // FIXME: See comment in while visit method
-        return true;
+        return !isTrue(doStmt.getCondition()) || containsCorrespondingBreak(doStmt);
     }
 
     /**
@@ -236,8 +216,8 @@ public class NormalCompletionVisitor extends GenericVisitorWithDefaults<Boolean,
      */
     @Override
     public Boolean visit(ForStmt forStmt, Void unused) {
-        // FIXME: See comment in while visit method
-        return true;
+        return !forStmt.getCompare().map(NormalCompletionVisitor::isTrue).orElse(true)
+                || containsCorrespondingBreak(forStmt);
     }
 
     /**
@@ -329,6 +309,19 @@ public class NormalCompletionVisitor extends GenericVisitorWithDefaults<Boolean,
      *   expression).
      * - One of the switch rules introduces a switch rule block that can complete normally.
      */
+    /**
+     * A loop whose condition is a constant expression with value true completes normally only by means of a break.
+     * Only the literal is recognized: the constant variables are not evaluated.
+     */
+    private static boolean isTrue(Expression condition) {
+        Expression expression = condition;
+        while (expression.isEnclosedExpr()) {
+            expression = expression.asEnclosedExpr().getInner();
+        }
+        return expression.isBooleanLiteralExpr()
+                && expression.asBooleanLiteralExpr().getValue();
+    }
+
     private boolean switchRuleCompletesNormally(SwitchEntry switchEntry, Void unused) {
         if (switchEntry.getType().equals(SwitchEntry.Type.EXPRESSION)) {
             return true;
@@ -388,7 +381,7 @@ public class NormalCompletionVisitor extends GenericVisitorWithDefaults<Boolean,
      * Since this relies on resolving the type of the selector expression, it might not be possible to determine whether
      * a given switch statement is enhanced or not. If this cannot be determined, assume that it is enhanced.
      */
-    private static boolean isEnhanced(SwitchStmt stmt) {
+    private boolean isEnhanced(SwitchStmt stmt) {
         for (SwitchEntry entry : stmt.getEntries()) {
             if (entry.isDefault() || entry.getLabels().stream().anyMatch(label -> label.isNullLiteralExpr())) {
                 return false;
@@ -396,7 +389,9 @@ public class NormalCompletionVisitor extends GenericVisitorWithDefaults<Boolean,
         }
 
         try {
-            ResolvedType selectorType = stmt.getSelector().calculateResolvedType();
+            ResolvedType selectorType = typeSolver == null
+                    ? stmt.getSelector().calculateResolvedType()
+                    : JavaParserFacade.get(typeSolver).getType(stmt.getSelector());
 
             if (selectorType.isPrimitive()) {
                 return false;

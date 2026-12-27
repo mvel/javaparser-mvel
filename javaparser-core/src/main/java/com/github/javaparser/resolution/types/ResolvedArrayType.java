@@ -98,6 +98,10 @@ public class ResolvedArrayType implements ResolvedType {
             if ((baseType.isPrimitive() && other.asArrayType().getComponentType().isReferenceType()) || (baseType.isReferenceType() && other.asArrayType().getComponentType().isPrimitive())) {
                 return false;
             }
+            // A type variable stands for a reference type: T[] is not assignable by an array of primitive type
+            if (baseType.isTypeVariable() && other.asArrayType().getComponentType().isPrimitive()) {
+                return false;
+            }
             // An array can be assigned only to a variable of a compatible array type, or to
             // a variable of type Object, Cloneable or java.io.Serializable.
             return baseType.isAssignableBy(other.asArrayType().getComponentType());

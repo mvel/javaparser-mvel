@@ -147,7 +147,7 @@ public class JavaParserTypeParameter extends AbstractTypeDeclaration implements 
 
     @Override
     public String getQualifiedName() {
-        return String.format("%s.%s", getContainerQualifiedName(), getName());
+        return getContainerQualifiedName() + "." + getName();
     }
 
     @Override

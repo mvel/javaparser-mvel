@@ -28,7 +28,7 @@ import com.github.javaparser.ast.NodeList;
 import com.github.javaparser.ast.body.VariableDeclarator;
 import com.github.javaparser.ast.expr.Expression;
 import com.github.javaparser.ast.expr.VariableDeclarationExpr;
-import com.github.javaparser.ast.stmt.BlockStmt;
+import com.github.javaparser.ast.nodeTypes.NodeWithStatements;
 import com.github.javaparser.ast.stmt.TryStmt;
 import com.github.javaparser.resolution.TypeSolver;
 import com.github.javaparser.resolution.declarations.ResolvedMethodDeclaration;
@@ -62,7 +62,7 @@ public class TryWithResourceContext extends StatementContext<TryStmt> {
             }
         }
 
-        if (demandParentNode(wrappedNode) instanceof BlockStmt) {
+        if (demandParentNode(wrappedNode) instanceof NodeWithStatements) {
             return StatementContext.solveInBlockAsValue(name, typeSolver, wrappedNode);
         }
         return solveSymbolAsValueInParentContext(name);
@@ -80,7 +80,7 @@ public class TryWithResourceContext extends StatementContext<TryStmt> {
             }
         }
 
-        if (demandParentNode(wrappedNode) instanceof BlockStmt) {
+        if (demandParentNode(wrappedNode) instanceof NodeWithStatements) {
             return StatementContext.solveInBlock(name, typeSolver, wrappedNode);
         }
         return solveSymbolInParentContext(name);

@@ -33,6 +33,7 @@ import com.github.javaparser.resolution.TypeSolver;
 import com.github.javaparser.resolution.UnsolvedSymbolException;
 import com.github.javaparser.resolution.declarations.*;
 import com.github.javaparser.resolution.logic.FunctionalInterfaceLogic;
+import com.github.javaparser.resolution.logic.InferenceVariableType;
 import com.github.javaparser.resolution.logic.MethodResolutionLogic;
 import com.github.javaparser.resolution.model.LambdaArgumentTypePlaceholder;
 import com.github.javaparser.resolution.model.SymbolReference;
@@ -229,7 +230,12 @@ public class MethodCallExprContext extends ExpressionContext<MethodCallExpr> {
                 if (!argumentsTypes.get(i).isArray() && parameter.isVariadic()) {
                     parameterType = parameterType.asArrayType().getComponentType();
                 }
-                MethodResolutionLogic.inferTypes(argumentsTypes.get(i), parameterType, derivedValues);
+                // Everything can be passed to a parameter of type Object, it says nothing about the type of the
+                // argument
+                if (!elementType(parameterType).isReferenceType()
+                        || !elementType(parameterType).asReferenceType().isJavaLangObject()) {
+                    MethodResolutionLogic.inferTypes(argumentsTypes.get(i), parameterType, derivedValues);
+                }
             }
 
             for (Map.Entry<ResolvedTypeParameterDeclaration, ResolvedType> entry : derivedValues.entrySet()) {
@@ -358,7 +364,7 @@ public class MethodCallExprContext extends ExpressionContext<MethodCallExpr> {
             if ("new".equals(ref.getIdentifier())) {
                 // Constructor reference X::new always returns the constructed type X
                 try {
-                    actualReturnType = ref.getScope().calculateResolvedType();
+                    actualReturnType = JavaParserFacade.get(typeSolver).getType(ref.getScope());
                 } catch (Exception e) {
                     // Unable to resolve the constructed type — skip this argument
                 }
@@ -395,6 +401,10 @@ public class MethodCallExprContext extends ExpressionContext<MethodCallExpr> {
             }
         }
 
+        // The functional method can be inherited, and return a type parameter of another interface: BinaryOperator<T>
+        // has
+        // the R of BiFunction, that is not the R of the method that is called
+        polyDerivedValues.keySet().retainAll(methodUsage.getDeclaration().getTypeParameters());
         for (Map.Entry<ResolvedTypeParameterDeclaration, ResolvedType> entry : polyDerivedValues.entrySet()) {
             methodUsage = methodUsage.replaceTypeParameter(entry.getKey(), entry.getValue());
         }
@@ -610,6 +620,14 @@ public class MethodCallExprContext extends ExpressionContext<MethodCallExpr> {
             ResolvedType expectedType,
             ResolvedType actualType,
             Map<ResolvedTypeParameterDeclaration, ResolvedType> matchedTypeParameters) {
+        if (actualType.isConstraint()) {
+            matchTypeParameters(expectedType, actualType.asConstraintType().getBound(), matchedTypeParameters);
+            return;
+        }
+        if (actualType instanceof InferenceVariableType) {
+            // It is not known yet
+            return;
+        }
         if (expectedType.isTypeVariable()) {
             ResolvedType type = actualType;
             // in case of primitive type, the expected type must be compared with the boxed type of the actual type
@@ -672,6 +690,10 @@ public class MethodCallExprContext extends ExpressionContext<MethodCallExpr> {
         }
     }
 
+    private static ResolvedType elementType(ResolvedType type) {
+        return type.isArray() ? elementType(type.asArrayType().getComponentType()) : type;
+    }
+
     private Optional<MethodUsage> solveMethodAsUsage(
             ResolvedTypeVariable tp, String name, List<ResolvedType> argumentsTypes, Context invokationContext) {
         List<ResolvedTypeParameterDeclaration.Bound> bounds =
@@ -704,7 +726,12 @@ public class MethodCallExprContext extends ExpressionContext<MethodCallExpr> {
             return solveMethodAsUsage((ResolvedReferenceType) type, name, argumentsTypes, invokationContext);
         }
         if (type instanceof LazyType) {
-            return solveMethodAsUsage(type.asReferenceType(), name, argumentsTypes, invokationContext);
+            ResolvedType concreteType = type.isTypeVariable()
+                    ? new ResolvedTypeVariable(type.asTypeParameter())
+                    : type.isArray()
+                            ? type.asArrayType()
+                            : type.isWildcard() ? type.asWildcard() : type.asReferenceType();
+            return solveMethodAsUsage(concreteType, name, argumentsTypes, invokationContext);
         }
         if (type instanceof ResolvedTypeVariable) {
             return solveMethodAsUsage((ResolvedTypeVariable) type, name, argumentsTypes, invokationContext);
@@ -769,8 +796,10 @@ public class MethodCallExprContext extends ExpressionContext<MethodCallExpr> {
 
     private ResolvedType applyInferredTypes(
             ResolvedType type, Map<ResolvedTypeParameterDeclaration, ResolvedType> inferredTypes) {
-        for (ResolvedTypeParameterDeclaration tp : inferredTypes.keySet()) {
-            type = type.replaceTypeVariables(tp, inferredTypes.get(tp), inferredTypes);
+        // More types can be inferred while replacing the type variables
+        for (Map.Entry<ResolvedTypeParameterDeclaration, ResolvedType> inferredType :
+                new ArrayList<>(inferredTypes.entrySet())) {
+            type = type.replaceTypeVariables(inferredType.getKey(), inferredType.getValue(), inferredTypes);
         }
         return type;
     }

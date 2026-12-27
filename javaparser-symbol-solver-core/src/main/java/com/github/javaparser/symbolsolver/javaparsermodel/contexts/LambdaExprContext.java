@@ -26,14 +26,9 @@ import static com.github.javaparser.ast.expr.Expression.IS_NOT_ENCLOSED_EXPR;
 import static com.github.javaparser.resolution.Navigator.demandParentNode;
 
 import com.github.javaparser.ast.Node;
-import com.github.javaparser.ast.body.MethodDeclaration;
 import com.github.javaparser.ast.body.Parameter;
-import com.github.javaparser.ast.body.VariableDeclarator;
-import com.github.javaparser.ast.expr.AssignExpr;
-import com.github.javaparser.ast.expr.CastExpr;
 import com.github.javaparser.ast.expr.LambdaExpr;
 import com.github.javaparser.ast.expr.MethodCallExpr;
-import com.github.javaparser.ast.stmt.ReturnStmt;
 import com.github.javaparser.resolution.MethodUsage;
 import com.github.javaparser.resolution.SymbolDeclarator;
 import com.github.javaparser.resolution.TypeSolver;
@@ -50,6 +45,7 @@ import com.github.javaparser.resolution.types.ResolvedLambdaConstraintType;
 import com.github.javaparser.resolution.types.ResolvedType;
 import com.github.javaparser.symbolsolver.javaparsermodel.JavaParserFacade;
 import com.github.javaparser.symbolsolver.javaparsermodel.JavaParserFactory;
+import com.github.javaparser.symbolsolver.javaparsermodel.TargetTypes;
 import java.util.*;
 
 /**
@@ -236,48 +232,14 @@ public class LambdaExprContext extends ExpressionContext<LambdaExpr> {
                         }
                         return Optional.empty();
                     }
-                    if (parentNode instanceof VariableDeclarator) {
-                        VariableDeclarator variableDeclarator = (VariableDeclarator) parentNode;
-                        ResolvedType t = JavaParserFacade.get(typeSolver).convertToUsage(variableDeclarator.getType());
-                        return solveLambdaParameter(t, index)
-                                .map(resolvedLamdbaTypeParametre ->
-                                        Optional.of(new Value(resolvedLamdbaTypeParametre, name)))
-                                .orElseThrow(() -> new UnsupportedOperationException(
-                                        "functional method is not present in variable declarator"));
-                    }
-                    if (parentNode instanceof ReturnStmt) {
-                        ReturnStmt returnStmt = (ReturnStmt) parentNode;
-                        Optional<MethodDeclaration> optDeclaration = returnStmt.findAncestor(MethodDeclaration.class);
-                        if (optDeclaration.isPresent()) {
-                            ResolvedType t = JavaParserFacade.get(typeSolver)
-                                    .convertToUsage(optDeclaration
-                                            .get()
-                                            .asMethodDeclaration()
-                                            .getType());
-                            return solveLambdaParameter(t, index)
-                                    .map(resolvedLamdbaTypeParametre ->
-                                            Optional.of(new Value(resolvedLamdbaTypeParametre, name)))
-                                    .orElseThrow(() -> new UnsupportedOperationException(
-                                            "functional method is not present in return expression"));
-                        }
-                    }
-                    if (parentNode instanceof CastExpr) {
-                        CastExpr castExpr = (CastExpr) parentNode;
-                        ResolvedType t = JavaParserFacade.get(typeSolver).convertToUsage(castExpr.getType());
-                        return solveLambdaParameter(t, index)
-                                .map(resolvedLamdbaTypeParametre ->
-                                        Optional.of(new Value(resolvedLamdbaTypeParametre, name)))
-                                .orElseThrow(() -> new UnsupportedOperationException(
-                                        "functional method is not present in cast expression"));
-                    }
-                    if (parentNode instanceof AssignExpr) {
-                        AssignExpr expr = (AssignExpr) parentNode;
-                        ResolvedType t = expr.calculateResolvedType();
-                        return solveLambdaParameter(t, index)
-                                .map(resolvedLamdbaTypeParametre ->
-                                        Optional.of(new Value(resolvedLamdbaTypeParametre, name)))
-                                .orElseThrow(() -> new UnsupportedOperationException("Unknown node type: "
-                                        + parentNode.getClass().getSimpleName()));
+                    // Otherwise the functional interface is the one expected by the context of the lambda
+                    Optional<ResolvedType> targetType = TargetTypes.of(wrappedNode, typeSolver);
+                    if (targetType.isPresent()) {
+                        return Optional.of(solveLambdaParameter(targetType.get(), index)
+                                .map(type -> new Value(type, name))
+                                .orElseThrow(
+                                        () -> new UnsupportedOperationException("functional method is not present in "
+                                                + parentNode.getClass().getSimpleName())));
                     }
                     throw new UnsupportedOperationException(
                             "Unknown node type: " + parentNode.getClass().getSimpleName());

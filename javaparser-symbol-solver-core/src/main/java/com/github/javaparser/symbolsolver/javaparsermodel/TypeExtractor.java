@@ -26,11 +26,9 @@ import static com.github.javaparser.ast.expr.Expression.IS_NOT_ENCLOSED_EXPR;
 import static com.github.javaparser.ast.stmt.SwitchEntry.Type.THROWS_STATEMENT;
 import static com.github.javaparser.resolution.Navigator.demandParentNode;
 
-import com.github.javaparser.ast.CompilationUnit;
 import com.github.javaparser.ast.Node;
 import com.github.javaparser.ast.NodeList;
 import com.github.javaparser.ast.body.FieldDeclaration;
-import com.github.javaparser.ast.body.MethodDeclaration;
 import com.github.javaparser.ast.body.Parameter;
 import com.github.javaparser.ast.body.VariableDeclarator;
 import com.github.javaparser.ast.expr.*;
@@ -116,7 +114,7 @@ public class TypeExtractor extends DefaultVisitorAdapter {
 
     @Override
     public ResolvedType visit(ArrayAccessExpr node, Boolean solveLambdas) {
-        ResolvedType arrayUsageType = node.getName().accept(this, solveLambdas);
+        ResolvedType arrayUsageType = facade.getType(node.getName(), solveLambdas);
         if (arrayUsageType.isArray()) {
             return ((ResolvedArrayType) arrayUsageType).getComponentType();
         }
@@ -134,12 +132,15 @@ public class TypeExtractor extends DefaultVisitorAdapter {
 
     @Override
     public ResolvedType visit(ArrayInitializerExpr node, Boolean solveLambdas) {
-        throw new UnsupportedOperationException(node.getClass().getCanonicalName());
+        return TargetTypes.of(node, typeSolver)
+                .filter(ResolvedType::isArray)
+                .orElseThrow(
+                        () -> new UnsupportedOperationException(node.getClass().getCanonicalName()));
     }
 
     @Override
     public ResolvedType visit(AssignExpr node, Boolean solveLambdas) {
-        return node.getTarget().accept(this, solveLambdas);
+        return facade.getType(node.getTarget(), solveLambdas);
     }
 
     @Override
@@ -166,7 +167,7 @@ public class TypeExtractor extends DefaultVisitorAdapter {
             case SIGNED_RIGHT_SHIFT:
             case UNSIGNED_RIGHT_SHIFT:
             case LEFT_SHIFT:
-                ResolvedType rt = node.getLeft().accept(this, solveLambdas);
+                ResolvedType rt = JavaParserFacade.withoutInferenceBounds(facade.getType(node.getLeft(), solveLambdas));
                 // apply unary primitive promotion
                 return ResolvedPrimitiveType.unp(rt);
             default:
@@ -202,16 +203,34 @@ public class TypeExtractor extends DefaultVisitorAdapter {
      */
     @Override
     public ResolvedType visit(ConditionalExpr node, Boolean solveLambdas) {
-        ResolvedType thenExpr = node.getThenExpr().accept(this, solveLambdas);
-        ResolvedType elseExpr = node.getElseExpr().accept(this, solveLambdas);
+        ResolvedType thenExpr =
+                JavaParserFacade.withoutInferenceBounds(facade.getType(node.getThenExpr(), solveLambdas));
+        ResolvedType elseExpr =
+                JavaParserFacade.withoutInferenceBounds(facade.getType(node.getElseExpr(), solveLambdas));
+
+        // If one of the operands is null and the other one is primitive, or if the operands are not both boolean nor
+        // both
+        // numeric, then the primitive operand is boxed (JLS 15.25, tables 15.25-A to E)
+        if (thenExpr.isPrimitive() && !isConvertibleToPrimitive(elseExpr)) {
+            thenExpr = TypeHelper.toBoxedType(thenExpr.asPrimitive(), typeSolver);
+        } else if (elseExpr.isPrimitive() && !isConvertibleToPrimitive(thenExpr)) {
+            elseExpr = TypeHelper.toBoxedType(elseExpr.asPrimitive(), typeSolver);
+        }
 
         ConditionalExprHandler rce = ConditionalExprResolver.getConditionExprHandler(thenExpr, elseExpr);
         try {
-            return rce.resolveType();
+            ResolvedType type = rce.resolveType();
+            // There is always a common ancestor
+            return type != null ? type : new ReferenceTypeImpl(typeSolver.getSolvedJavaLangObject());
         } catch (UnsupportedOperationException e) {
             // There is nothing to do because, for the moment, we want to run actual implementation
         }
-        return node.getThenExpr().accept(this, solveLambdas);
+        return thenExpr;
+    }
+
+    private static boolean isConvertibleToPrimitive(ResolvedType type) {
+        return type.isPrimitive()
+                || (type.isReferenceType() && type.asReferenceType().isUnboxable());
     }
 
     private boolean isCompatible(ResolvedType resolvedType, ResolvedPrimitiveType primitiveType) {
@@ -222,7 +241,7 @@ public class TypeExtractor extends DefaultVisitorAdapter {
 
     @Override
     public ResolvedType visit(EnclosedExpr node, Boolean solveLambdas) {
-        return node.getInner().accept(this, solveLambdas);
+        return facade.getType(node.getInner(), solveLambdas);
     }
 
     /**
@@ -290,7 +309,7 @@ public class TypeExtractor extends DefaultVisitorAdapter {
             }
         }
         if (value.isPresent()) {
-            return value.get().getType();
+            return withoutLowerBound(value.get().getType());
         }
         throw new UnsolvedSymbolException(node.getName().getId());
     }
@@ -350,8 +369,18 @@ public class TypeExtractor extends DefaultVisitorAdapter {
         MethodUsage ref = facade.solveMethodAsUsage(node);
         Log.trace("getType on method call %s resolved to %s", () -> node, () -> ref);
         Log.trace("getType on method call %s return type is %s", () -> node, ref::returnType);
-        return ref.returnType();
+        return withoutLowerBound(ref.returnType());
         // the type is the return type of the method
+    }
+
+    /**
+     * What is read from a {@code List<? super Integer>} is only known to be an Object, as a consequence of the capture
+     * conversion (JLS 5.1.10).
+     */
+    private ResolvedType withoutLowerBound(ResolvedType type) {
+        return type.isWildcard() && type.asWildcard().isSuper()
+                ? new ReferenceTypeImpl(typeSolver.getSolvedJavaLangObject())
+                : type;
     }
 
     @Override
@@ -359,7 +388,8 @@ public class TypeExtractor extends DefaultVisitorAdapter {
         Log.trace("getType on name expr %s", () -> node);
         Optional<Value> value = createSolver().solveSymbolAsValue(node.getName().getId(), node);
         if (!value.isPresent()) {
-            throw new UnsolvedSymbolException("Solving " + node, node.getName().getId());
+            // Printing the node would visit all its parents, to find the printer
+            throw new UnsolvedSymbolException("Solving " + node.getNameAsString(), node.getNameAsString());
         }
         return value.get().getType();
     }
@@ -373,6 +403,14 @@ public class TypeExtractor extends DefaultVisitorAdapter {
 
         ClassOrInterfaceType classOrInterfaceType = (ClassOrInterfaceType) node.getType();
         String nameWithScope = classOrInterfaceType.getNameWithScope();
+
+        // JLS 6.5.2 - A simple name denotes a variable if there is one in scope, a type otherwise
+        if (facade.isVariable(node)) {
+            return createSolver()
+                    .solveSymbolAsValue(nameWithScope, node)
+                    .orElseThrow(() -> new UnsolvedSymbolException("Solving " + node, nameWithScope))
+                    .getType();
+        }
 
         // JLS 15.13 - ReferenceType :: [TypeArguments] Identifier
         SymbolReference<ResolvedTypeDeclaration> typeDeclarationSymbolReference =
@@ -473,11 +511,19 @@ public class TypeExtractor extends DefaultVisitorAdapter {
 
         // Otherwise, boxing conversion is applied to each result expression that has a primitive type,
         // after which the type is the least upper bound of the types of the result expressions.
-        Set<ResolvedType> boxedTypes = resolvedEntryTypes.stream()
+        return LeastUpperBoundLogic.of().lub(boxed(resolvedEntryTypes));
+    }
+
+    /**
+     * The least upper bound is defined only for the reference types.
+     */
+    private Set<ResolvedType> boxed(Set<ResolvedType> types) {
+        if (types.size() == 1) {
+            return types;
+        }
+        return types.stream()
                 .map(type -> type.isPrimitive() ? TypeHelper.toBoxedType(type.asPrimitive(), typeSolver) : type)
                 .collect(Collectors.toSet());
-
-        return LeastUpperBoundLogic.of().lub(boxedTypes);
     }
 
     /**
@@ -492,7 +538,7 @@ public class TypeExtractor extends DefaultVisitorAdapter {
 
     @Override
     public ResolvedType visit(ExpressionStmt node, Boolean solveLambdas) {
-        return node.getExpression().accept(this, solveLambdas);
+        return facade.getType(node.getExpression(), solveLambdas);
     }
 
     @Override
@@ -504,21 +550,10 @@ public class TypeExtractor extends DefaultVisitorAdapter {
     public ResolvedType visit(ThisExpr node, Boolean solveLambdas) {
         // If 'this' is prefixed by a class eg. MyClass.this
         if (node.getTypeName().isPresent()) {
-            // Get the class name
-            String className = node.getTypeName().get().asString();
-            // Attempt to resolve locally in Compilation unit
-            // first try a buttom/up approach
-            try {
-                return new ReferenceTypeImpl(
-                        facade.getTypeDeclaration(facade.findContainingTypeDeclOrObjectCreationExpr(node, className)));
-            } catch (IllegalStateException e) {
-                // trying another approach from type solver
-                Optional<CompilationUnit> cu = node.findAncestor(CompilationUnit.class);
-                SymbolReference<ResolvedReferenceTypeDeclaration> clazz = typeSolver.tryToSolveType(className);
-                if (clazz.isSolved()) {
-                    return new ReferenceTypeImpl(clazz.getCorrespondingDeclaration());
-                }
-            }
+            return new ReferenceTypeImpl(
+                    facade.solveQualifiedThis(node, node.getTypeName().get().asString())
+                            .getCorrespondingDeclaration()
+                            .asReferenceType());
         }
         return new ReferenceTypeImpl(
                 facade.getTypeDeclaration(facade.findContainingTypeDeclOrObjectCreationExpr(node)));
@@ -566,15 +601,16 @@ public class TypeExtractor extends DefaultVisitorAdapter {
         switch (node.getOperator()) {
             case MINUS:
             case PLUS:
-                return ResolvedPrimitiveType.unp(node.getExpression().accept(this, solveLambdas));
+            case BITWISE_COMPLEMENT:
+                return ResolvedPrimitiveType.unp(
+                        JavaParserFacade.withoutInferenceBounds(facade.getType(node.getExpression(), solveLambdas)));
             case LOGICAL_COMPLEMENT:
                 return ResolvedPrimitiveType.BOOLEAN;
             case POSTFIX_DECREMENT:
             case PREFIX_DECREMENT:
             case POSTFIX_INCREMENT:
             case PREFIX_INCREMENT:
-            case BITWISE_COMPLEMENT:
-                return node.getExpression().accept(this, solveLambdas);
+                return facade.getType(node.getExpression(), solveLambdas);
             default:
                 throw new UnsupportedOperationException(node.getOperator().name());
         }
@@ -647,53 +683,12 @@ public class TypeExtractor extends DefaultVisitorAdapter {
             }
             return result;
         }
-        if (parentNode instanceof VariableDeclarator) {
-            VariableDeclarator decExpr = (VariableDeclarator) parentNode;
-            ResolvedType result = decExpr.getType().resolve();
-
-            if (solveLambdas) {
-                result = resolveLambda(node, result);
-            }
-            return result;
-        }
-        if (parentNode instanceof AssignExpr) {
-            AssignExpr assExpr = (AssignExpr) parentNode;
-            ResolvedType result = assExpr.calculateResolvedType();
-
-            if (solveLambdas) {
-                result = resolveLambda(node, result);
-            }
-            return result;
-        }
-        if (parentNode instanceof ObjectCreationExpr) {
-            ObjectCreationExpr expr = (ObjectCreationExpr) parentNode;
-            // Determine the position of this lambda in the constructor's argument list.
-            // We need the *constructor parameter type* at that position (e.g. Runnable for
-            // Thread(Runnable target)), NOT the type of the object being constructed (e.g.
-            // Thread). The previous implementation incorrectly called expr.getType().resolve(),
-            // which returned the constructed type itself. When that type is not a functional
-            // interface, resolveLambda() fails to find a functional method and returns a wrong
-            // result. See: https://github.com/javaparser/javaparser/issues/3626
-            int pos = expr.getArgumentPosition(node, EXCLUDE_ENCLOSED_EXPR);
-            SymbolReference<ResolvedConstructorDeclaration> refConstructor = facade.solve(expr);
-            if (!refConstructor.isSolved()) {
-                throw new UnsolvedSymbolException(
-                        parentNode.toString(), expr.getType().getName().getId());
-            }
-            // ResolvedConstructorDeclaration extends ResolvedMethodLikeDeclaration, so
-            // getMethodsExplicitAndVariadicParameterType works uniformly for both methods
-            // and constructors.
-            ResolvedType result = MethodResolutionLogic.getMethodsExplicitAndVariadicParameterType(
-                    refConstructor.getCorrespondingDeclaration(), pos);
-            // A lambda may be passed as a vararg argument; in that case the resolved type is
-            // an array — unwrap it to obtain the component (functional interface) type.
-            if (result.isArray()) {
-                result = result.asArrayType().getComponentType();
-            }
-            if (solveLambdas) {
-                result = resolveLambda(node, result);
-            }
-            return result;
+        // The target type of a constructor argument is the type of the *constructor parameter* at that position (e.g.
+        // Runnable for Thread(Runnable target)), not the type of the object being constructed.
+        // See: https://github.com/javaparser/javaparser/issues/3626
+        Optional<ResolvedType> targetType = TargetTypes.of(node, typeSolver);
+        if (targetType.isPresent()) {
+            return solveLambdas ? resolveLambda(node, targetType.get()) : targetType.get();
         }
         throw new UnsupportedOperationException(
                 "The type of a lambda expr depends on the position and its return value");
@@ -737,17 +732,23 @@ public class TypeExtractor extends DefaultVisitorAdapter {
                 BlockStmt blockStmt = (BlockStmt) lambdaExpr.getBody();
 
                 // Get all the return statements in the lambda block
-                List<ReturnStmt> returnStmts = blockStmt.findAll(ReturnStmt.class);
+                List<ReturnStmt> returnStmts = LambdaBodies.returnStatements(blockStmt);
 
                 if (returnStmts.size() > 0) {
                     Set<ResolvedType> resolvedTypes = returnStmts.stream()
                             .map(returnStmt -> returnStmt
                                     .getExpression()
-                                    .map(e -> facade.getType(e))
+                                    .map(e -> JavaParserFacade.withoutInferenceBounds(facade.getType(e)))
                                     .orElse(ResolvedVoidType.INSTANCE))
                             .collect(Collectors.toSet());
-                    actualType = LeastUpperBoundLogic.of().lub(resolvedTypes);
+                    ResolvedType leastUpperBound = LeastUpperBoundLogic.of().lub(boxed(resolvedTypes));
+                    actualType = leastUpperBound != null
+                            ? leastUpperBound
+                            : new ReferenceTypeImpl(typeSolver.getSolvedJavaLangObject());
 
+                } else if (LambdaBodies.neverCompletes(blockStmt, typeSolver)) {
+                    // Nothing can be inferred from a body that always throws
+                    return result;
                 } else {
                     actualType = ResolvedVoidType.INSTANCE;
                 }
@@ -893,33 +894,10 @@ public class TypeExtractor extends DefaultVisitorAdapter {
             }
             return rmd.getParam(pos).getType();
         }
-        // A method/constructor reference used as a variable initializer has the declared type of
-        // that variable as its target functional interface type.
-        if (parentNode instanceof VariableDeclarator) {
-            VariableDeclarator decExpr = (VariableDeclarator) parentNode;
-            return decExpr.getType().resolve();
-        }
-        // A method/constructor reference on the right-hand side of an assignment satisfies the
-        // functional interface type of the left-hand side.
-        if (parentNode instanceof AssignExpr) {
-            AssignExpr assExpr = (AssignExpr) parentNode;
-            return assExpr.calculateResolvedType();
-        }
-        // A method/constructor reference in a return statement satisfies the return type of the
-        // nearest enclosing method declaration.  If a LambdaExpr is encountered first, the context
-        // is lambda-local and is not handled here (lambda return types are themselves context-
-        // dependent and resolved separately).
-        if (parentNode instanceof ReturnStmt) {
-            Node current = parentNode;
-            while (current.getParentNode().isPresent()) {
-                current = current.getParentNode().get();
-                if (current instanceof LambdaExpr) {
-                    break;
-                }
-                if (current instanceof MethodDeclaration) {
-                    return ((MethodDeclaration) current).getType().resolve();
-                }
-            }
+        // Otherwise the type is the one expected by the variable, the assignment, the return statement...
+        Optional<ResolvedType> targetType = TargetTypes.of(node, typeSolver);
+        if (targetType.isPresent()) {
+            return targetType.get();
         }
         throw new UnsupportedOperationException(
                 "The type of a method reference expr depends on the position and its return value");

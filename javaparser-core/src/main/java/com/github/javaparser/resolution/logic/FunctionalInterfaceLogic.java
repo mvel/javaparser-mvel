@@ -85,25 +85,14 @@ public final class FunctionalInterfaceLogic {
         Set<MethodUsage> // Remove methods inherited by Object:
         // Consider the case of Comparator which define equals. It would be considered a functional method.
         methods = typeDeclaration.getAllMethods().stream().filter(m -> m.getDeclaration().isAbstract()).filter(m -> !isPublicMemberOfObject(m)).collect(Collectors.toSet());
-        // TODO a functional interface can have multiple subsignature method with a return-type-substitutable
-        // see https://docs.oracle.com/javase/specs/jls/se8/html/jls-9.html#jls-9.8
-        if (methods.size() == 0) {
-            return Optional.empty();
-        }
-        Iterator<MethodUsage> iterator = methods.iterator();
-        MethodUsage methodUsage = iterator.next();
-        while (iterator.hasNext()) {
-            MethodUsage otherMethodUsage = iterator.next();
-            if (!(methodUsage.isSameSignature(otherMethodUsage) || methodUsage.isSubSignature(otherMethodUsage) || otherMethodUsage.isSubSignature(methodUsage))) {
-                methodUsage = null;
-                break;
-            }
-            if (!(methodUsage.isReturnTypeSubstituable(otherMethodUsage))) {
-                methodUsage = null;
-                break;
-            }
-        }
-        return Optional.ofNullable(methodUsage);
+        // The same method can be declared by several interfaces. The functional method is the one whose signature is a
+        // subsignature of all the other ones, and that is return-type-substitutable for them.
+        // See https://docs.oracle.com/javase/specs/jls/se8/html/jls-9.html#jls-9.8
+        return methods.stream().filter(candidate -> methods.stream().allMatch(other -> other == candidate || canOverride(candidate, other))).findFirst();
+    }
+
+    private static boolean canOverride(MethodUsage method, MethodUsage other) {
+        return (method.isSameSignature(other) || method.isSubSignature(other) || other.isSubSignature(method)) && method.isReturnTypeSubstituable(other);
     }
 
     public static boolean isFunctionalInterfaceType(ResolvedType type) {

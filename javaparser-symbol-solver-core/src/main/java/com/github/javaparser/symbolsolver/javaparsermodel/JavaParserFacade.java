@@ -25,7 +25,6 @@ import static com.github.javaparser.resolution.Navigator.demandParentNode;
 import static com.github.javaparser.resolution.model.SymbolReference.solved;
 import static com.github.javaparser.resolution.model.SymbolReference.unsolved;
 
-import com.github.javaparser.ast.CompilationUnit;
 import com.github.javaparser.ast.DataKey;
 import com.github.javaparser.ast.Node;
 import com.github.javaparser.ast.NodeList;
@@ -33,7 +32,7 @@ import com.github.javaparser.ast.body.*;
 import com.github.javaparser.ast.expr.*;
 import com.github.javaparser.ast.stmt.ExplicitConstructorInvocationStmt;
 import com.github.javaparser.ast.stmt.ForEachStmt;
-import com.github.javaparser.ast.stmt.ReturnStmt;
+import com.github.javaparser.ast.type.ClassOrInterfaceType;
 import com.github.javaparser.ast.type.Type;
 import com.github.javaparser.resolution.*;
 import com.github.javaparser.resolution.declarations.*;
@@ -42,6 +41,7 @@ import com.github.javaparser.resolution.logic.MethodResolutionLogic;
 import com.github.javaparser.resolution.model.LambdaArgumentTypePlaceholder;
 import com.github.javaparser.resolution.model.SymbolReference;
 import com.github.javaparser.resolution.model.typesystem.ReferenceTypeImpl;
+import com.github.javaparser.resolution.types.ResolvedPrimitiveType;
 import com.github.javaparser.resolution.types.ResolvedReferenceType;
 import com.github.javaparser.resolution.types.ResolvedType;
 import com.github.javaparser.symbolsolver.JavaSymbolSolver;
@@ -149,31 +149,33 @@ public class JavaParserFacade {
 
     public SymbolReference<ResolvedConstructorDeclaration> solve(
             ExplicitConstructorInvocationStmt explicitConstructorInvocationStmt, boolean solveLambdas) {
-        // Constructor invocation must exist within a class (not interface).
-        Optional<ClassOrInterfaceDeclaration> optAncestorClassOrInterfaceNode =
-                explicitConstructorInvocationStmt.findAncestor(ClassOrInterfaceDeclaration.class);
-        if (!optAncestorClassOrInterfaceNode.isPresent()) {
+        // The invocation is the first statement of a constructor: its type is the declaration of the constructor, that
+        // can be a class, an enum or a record. Any other enclosing type is irrelevant.
+        Optional<Node> enclosingType = explicitConstructorInvocationStmt
+                .findAncestor(ConstructorDeclaration.class)
+                .flatMap(Node::getParentNode);
+        if (!(enclosingType.orElse(null) instanceof TypeDeclaration)) {
             return unsolved();
         }
 
-        ClassOrInterfaceDeclaration classOrInterfaceNode = optAncestorClassOrInterfaceNode.get();
-        ResolvedReferenceTypeDeclaration resolvedClassNode = classOrInterfaceNode.resolve();
-        if (!resolvedClassNode.isClass()) {
+        ResolvedReferenceTypeDeclaration enclosingTypeDeclaration =
+                getTypeDeclaration((TypeDeclaration<?>) enclosingType.get());
+        if (enclosingTypeDeclaration.isInterface()) {
             throw new IllegalStateException(
                     "Expected to be a class -- cannot call this() or super() within an interface.");
         }
 
-        ResolvedTypeDeclaration typeDecl = null;
+        ResolvedReferenceTypeDeclaration typeDecl = null;
         if (explicitConstructorInvocationStmt.isThis()) {
             // this()
-            typeDecl = resolvedClassNode.asReferenceType();
-        } else {
+            typeDecl = enclosingTypeDeclaration;
+        } else if (enclosingTypeDeclaration.isClass()) {
             // super()
-            Optional<ResolvedReferenceType> superClass =
-                    resolvedClassNode.asClass().getSuperClass();
-            if (superClass.isPresent() && superClass.get().getTypeDeclaration().isPresent()) {
-                typeDecl = superClass.get().getTypeDeclaration().get();
-            }
+            typeDecl = enclosingTypeDeclaration
+                    .asClass()
+                    .getSuperClass()
+                    .flatMap(ResolvedReferenceType::getTypeDeclaration)
+                    .orElse(null);
         }
         if (typeDecl == null) {
             return unsolved();
@@ -190,8 +192,8 @@ public class JavaParserFacade {
                 placeholders);
 
         // Determine which constructor is referred to, and return it.
-        SymbolReference<ResolvedConstructorDeclaration> res = ConstructorResolutionLogic.findMostApplicable(
-                ((ResolvedClassDeclaration) typeDecl).getConstructors(), argumentTypes, typeSolver);
+        SymbolReference<ResolvedConstructorDeclaration> res =
+                ConstructorResolutionLogic.findMostApplicable(typeDecl.getConstructors(), argumentTypes, typeSolver);
         for (LambdaArgumentTypePlaceholder placeholder : placeholders) {
             placeholder.setMethod(res);
         }
@@ -202,21 +204,29 @@ public class JavaParserFacade {
     public SymbolReference<ResolvedTypeDeclaration> solve(ThisExpr node) {
         // If 'this' is prefixed by a class eg. MyClass.this
         if (node.getTypeName().isPresent()) {
-            // Get the class name
-            String className = node.getTypeName().get().asString();
-            // Attempt to resolve using a typeSolver
-            SymbolReference<ResolvedReferenceTypeDeclaration> clazz = typeSolver.tryToSolveType(className);
-            if (clazz.isSolved()) {
-                return solved(clazz.getCorrespondingDeclaration());
-            }
-            // Attempt to resolve locally in Compilation unit
-            Optional<CompilationUnit> cu = node.findAncestor(CompilationUnit.class);
-            if (cu.isPresent()) {
-                Optional<ClassOrInterfaceDeclaration> classByName = cu.get().getClassByName(className);
-                if (classByName.isPresent()) {
-                    return solved(getTypeDeclaration(classByName.get()));
-                }
-            }
+            return solveQualifiedThis(node, node.getTypeName().get().asString());
+        }
+        return solved(getTypeDeclaration(findContainingTypeDeclOrObjectCreationExpr(node)));
+    }
+
+    /**
+     * The name qualifying {@code this} denotes one of the lexically enclosing classes (JLS 15.8.4), hence they have to
+     * be considered before the other types with the same name.
+     */
+    SymbolReference<ResolvedTypeDeclaration> solveQualifiedThis(Node node, String className) {
+        try {
+            return solved(getTypeDeclaration(findContainingTypeDeclOrObjectCreationExpr(node, className)));
+        } catch (IllegalStateException e) {
+            // not an enclosing class
+        }
+        SymbolReference<ResolvedReferenceTypeDeclaration> clazz = typeSolver.tryToSolveType(className);
+        if (clazz.isSolved()) {
+            return solved(clazz.getCorrespondingDeclaration());
+        }
+        Optional<ClassOrInterfaceDeclaration> classByName =
+                node.findCompilationUnit().flatMap(cu -> cu.getClassByName(className));
+        if (classByName.isPresent()) {
+            return solved(getTypeDeclaration(classByName.get()));
         }
         return solved(getTypeDeclaration(findContainingTypeDeclOrObjectCreationExpr(node)));
     }
@@ -278,20 +288,8 @@ public class JavaParserFacade {
             // so this information is added to the `LambdaArgumentTypePlaceholder` in the block below.
             if (parameterValue.isLambdaExpr()) {
                 LambdaExpr lambdaExpr = parameterValue.asLambdaExpr();
-                Optional<Boolean> bodyBlockHasExplicitNonVoidReturn;
-                if (!lambdaExpr.getBody().isBlockStmt()) {
-                    bodyBlockHasExplicitNonVoidReturn = Optional.empty();
-                } else {
-                    Optional<ReturnStmt> explicitReturn = lambdaExpr.getBody().findFirst(ReturnStmt.class);
-                    if (explicitReturn.isPresent()) {
-                        bodyBlockHasExplicitNonVoidReturn =
-                                Optional.of(explicitReturn.get().getExpression().isPresent());
-                    } else {
-                        bodyBlockHasExplicitNonVoidReturn = Optional.of(false);
-                    }
-                }
                 LambdaArgumentTypePlaceholder placeholder = new LambdaArgumentTypePlaceholder(
-                        i, lambdaExpr.getParameters().size(), bodyBlockHasExplicitNonVoidReturn);
+                        i, lambdaExpr.getParameters().size(), LambdaBodies.returnsValue(lambdaExpr, typeSolver));
                 argumentTypes.add(placeholder);
                 placeholders.add(placeholder);
             } else if (parameterValue.isMethodReferenceExpr()) {
@@ -447,12 +445,48 @@ public class JavaParserFacade {
         });
     }
 
+    private static boolean isNotInferred(ResolvedType type) {
+        return withoutInferenceBounds(type).isTypeVariable();
+    }
+
+    /**
+     * The scope of a method reference such as {@code foo::bar} is always parsed as a type.
+     *
+     * @return true if it is the simple name of a variable.
+     */
+    boolean isVariable(TypeExpr typeExpr) {
+        if (!typeExpr.getType().isClassOrInterfaceType()) {
+            return false;
+        }
+        ClassOrInterfaceType type = typeExpr.getType().asClassOrInterfaceType();
+        return !type.getScope().isPresent()
+                && !type.getTypeArguments().isPresent()
+                && symbolSolver.solveSymbol(type.getNameAsString(), typeExpr).isSolved();
+    }
+
+    /**
+     * @return true if it is the name, either simple or qualified, of a variable.
+     */
+    private boolean denotesExpression(TypeExpr typeExpr) {
+        if (isVariable(typeExpr)) {
+            return true;
+        }
+        if (!typeExpr.getType().isClassOrInterfaceType()) {
+            return false;
+        }
+        ClassOrInterfaceType type = typeExpr.getType().asClassOrInterfaceType();
+        return type.getScope().isPresent()
+                && !JavaParserFactory.getContext(type, typeSolver)
+                        .solveType(type.getNameWithScope())
+                        .isSolved();
+    }
+
     public MethodUsage toMethodUsage(MethodReferenceExpr methodReferenceExpr, List<ResolvedType> paramTypes) {
         // JLS §15.13.1: "A method reference expression consists of a ReferenceType or Primary,
         // followed by :: and a method name."
         // We need to evaluate the scope to determine what we're referencing.
         Expression scope = methodReferenceExpr.getScope();
-        ResolvedType typeOfScope = getType(scope);
+        ResolvedType typeOfScope = withoutInferenceBounds(getType(scope));
 
         // JLS §15.13.1: The scope must be a reference type
         if (!typeOfScope.isReferenceType()) {
@@ -506,7 +540,7 @@ public class JavaParserFacade {
         //            → The receiver is foo (already bound at reference creation time)
         Optional<MethodUsage> result;
 
-        if (scope.isTypeExpr() && typeOfScope.isReferenceType() && !methodReferenceExpr.isScopePrimaryExpr()) {
+        if (scope.isTypeExpr() && !denotesExpression(scope.asTypeExpr())) {
             // JLS §15.13.1: "If the method reference expression has the form ReferenceType ::
             // [TypeArguments] Identifier, the potentially applicable methods are:"
             //
@@ -608,6 +642,21 @@ public class JavaParserFacade {
             }
         }
 
+        // The types of the parameters can be unknown, e.g. in Comparator.comparing(Person::getName).thenComparing(...).
+        // The
+        // method is known anyway if there is only one with the expected number of parameters.
+        if (paramTypes.stream().anyMatch(JavaParserFacade::isNotInferred)) {
+            boolean isTypeScope = scope.isTypeExpr() && !denotesExpression(scope.asTypeExpr());
+            List<MethodUsage> methodsByArity = candidateMethods.stream()
+                    .filter(m -> m.getNoParams()
+                            == paramTypes.size()
+                                    - (isTypeScope && !m.getDeclaration().isStatic() ? 1 : 0))
+                    .collect(Collectors.toList());
+            if (methodsByArity.size() == 1) {
+                return methodsByArity.get(0);
+            }
+        }
+
         // JLS §15.12.2.5: "Choosing the Most Specific Method"
         // If we cannot find a most specific method, the reference is ambiguous or no applicable method exists
         throw new UnsupportedOperationException(
@@ -619,8 +668,8 @@ public class JavaParserFacade {
 
     protected ResolvedType getBinaryTypeConcrete(
             Node left, Node right, boolean solveLambdas, BinaryExpr.Operator operator) {
-        ResolvedType leftType = getTypeConcrete(left, solveLambdas);
-        ResolvedType rightType = getTypeConcrete(right, solveLambdas);
+        ResolvedType leftType = withoutInferenceBounds(getType(left, solveLambdas));
+        ResolvedType rightType = withoutInferenceBounds(getType(right, solveLambdas));
 
         // JLS 15.18.1. String Concatenation Operator +
         // If only one operand expression is of type String, then string conversion (§5.1.11) is performed on the other
@@ -650,18 +699,47 @@ public class JavaParserFacade {
         // * Otherwise, if either operand is of type long, the other is converted to long.
         // * Otherwise, both operands are converted to type int.
 
-        boolean isLeftNumeric = leftType.isPrimitive() && leftType.asPrimitive().isNumeric();
-        boolean isRightNumeric =
-                rightType.isPrimitive() && rightType.asPrimitive().isNumeric();
-
-        if (isLeftNumeric && isRightNumeric) {
-            return leftType.asPrimitive().bnp(rightType.asPrimitive());
+        // The boxed types are unboxed first.
+        Optional<ResolvedPrimitiveType> leftPrimitive = toPrimitive(leftType);
+        Optional<ResolvedPrimitiveType> rightPrimitive = toPrimitive(rightType);
+        if (leftPrimitive.isPresent() && rightPrimitive.isPresent()) {
+            if (leftPrimitive.get().isNumeric() && rightPrimitive.get().isNumeric()) {
+                return leftPrimitive.get().bnp(rightPrimitive.get());
+            }
+            // JLS 15.22.2. Boolean Logical Operators &, ^, and |
+            if (leftPrimitive.get().isBoolean() && rightPrimitive.get().isBoolean()) {
+                return ResolvedPrimitiveType.BOOLEAN;
+            }
         }
 
         if (rightType.isAssignableBy(leftType)) {
             return rightType;
         }
         return leftType;
+    }
+
+    private static Optional<ResolvedPrimitiveType> toPrimitive(ResolvedType type) {
+        if (type.isPrimitive()) {
+            return Optional.of(type.asPrimitive());
+        }
+        return type.isReferenceType() ? type.asReferenceType().toUnboxedType() : Optional.empty();
+    }
+
+    /**
+     * The type of the parameters of a lambda can be a constraint, possibly on a wildcard. The operators have to consider
+     * the type that is constrained.
+     */
+    static ResolvedType withoutInferenceBounds(ResolvedType type) {
+        ResolvedType result = type;
+        while (true) {
+            if (result.isConstraint()) {
+                result = result.asConstraintType().getBound();
+            } else if (result.isWildcard() && result.asWildcard().isBounded()) {
+                result = result.asWildcard().getBoundedType();
+            } else {
+                return result;
+            }
+        }
     }
 
     /**
@@ -746,29 +824,33 @@ public class JavaParserFacade {
      * references an outer class -- as its ancestor, return the declaration corresponding to the class name specified.
      */
     protected Node findContainingTypeDeclOrObjectCreationExpr(Node node, String className) {
+        // An anonymous class has no name, the named classes enclosing it come first
+        String suffix = "." + className;
+        for (Node parent = node.getParentNode().orElse(null);
+                parent != null;
+                parent = parent.getParentNode().orElse(null)) {
+            if (parent instanceof TypeDeclaration) {
+                TypeDeclaration<?> typeDeclaration = (TypeDeclaration<?>) parent;
+                if (typeDeclaration.getNameAsString().equals(className)
+                        || typeDeclaration
+                                .getFullyQualifiedName()
+                                .map(name -> name.equals(className) || name.endsWith(suffix))
+                                .orElse(false)) {
+                    return parent;
+                }
+            }
+        }
         Node parent = node;
         boolean detachFlag = false;
         while (true) {
             parent = demandParentNode(parent);
             if (parent instanceof BodyDeclaration) {
-                if (parent instanceof TypeDeclaration
-                        && ((TypeDeclaration<?>) parent)
-                                .getFullyQualifiedName()
-                                .orElse("")
-                                .endsWith(className)) {
-                    return parent;
-                }
                 detachFlag = true;
             }
-            if (parent instanceof ObjectCreationExpr
-                    && ((ObjectCreationExpr) parent)
-                            .getType()
-                            .getName()
-                            .asString()
-                            .equals(className)) {
-                if (detachFlag) {
-                    return parent;
-                }
+            if (detachFlag
+                    && parent instanceof ObjectCreationExpr
+                    && ((ObjectCreationExpr) parent).getType().getNameAsString().equals(className)) {
+                return parent;
             }
         }
     }
@@ -784,6 +866,10 @@ public class JavaParserFacade {
     protected ResolvedType convertToUsage(Type type, Context context) {
         if (context == null) {
             throw new NullPointerException("Context should not be null");
+        }
+        if (type.isVarType()) {
+            // The initializer has to be resolved by this facade, not by the symbol resolver of the AST, if any
+            return type.asVarType().convertToUsage(context, this::getType);
         }
         return type.convertToUsage(context);
     }
@@ -842,6 +928,15 @@ public class JavaParserFacade {
                     + " (line: " + call.getRange().map(r -> "" + r.begin.line).orElse("??") + ") " + context
                     + ". Parameter types: " + params);
         }
+        // The clone method of an array returns the type of the array (JLS 10.7)
+        if (params.isEmpty()
+                && call.getNameAsString().equals("clone")
+                && call.getScope().isPresent()) {
+            ResolvedType scopeType = getType(call.getScope().get(), false);
+            if (scopeType.isArray()) {
+                return methodUsage.get().replaceReturnType(scopeType);
+            }
+        }
         return methodUsage.get();
     }
 
@@ -857,7 +952,7 @@ public class JavaParserFacade {
 
     public ResolvedReferenceTypeDeclaration getTypeDeclaration(
             ClassOrInterfaceDeclaration classOrInterfaceDeclaration) {
-        return symbolResolver.toTypeDeclaration(classOrInterfaceDeclaration);
+        return getTypeDeclaration((TypeDeclaration<?>) classOrInterfaceDeclaration);
     }
 
     /**

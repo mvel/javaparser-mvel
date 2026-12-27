@@ -21,6 +21,7 @@
 package com.github.javaparser.resolution.types.parametrization;
 
 import com.github.javaparser.resolution.declarations.ResolvedTypeParameterDeclaration;
+import com.github.javaparser.resolution.types.ResolvedArrayType;
 import com.github.javaparser.resolution.types.ResolvedType;
 import com.github.javaparser.resolution.types.ResolvedWildcard;
 import java.util.Optional;
@@ -41,6 +42,11 @@ public interface ResolvedTypeParameterValueProvider {
      * has a value.
      */
     default ResolvedType useThisTypeParametersOnTheGivenType(ResolvedType type) {
+        if (type.isArray()) {
+            ResolvedType componentType = type.asArrayType().getComponentType();
+            ResolvedType newComponentType = useThisTypeParametersOnTheGivenType(componentType);
+            return newComponentType == componentType ? type : new ResolvedArrayType(newComponentType);
+        }
         if (type.isTypeVariable()) {
             ResolvedTypeParameterDeclaration typeParameter = type.asTypeParameter();
             if (typeParameter.declaredOnType()) {

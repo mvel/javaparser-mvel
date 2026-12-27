@@ -201,10 +201,10 @@ public class ResolvedWildcard implements ResolvedType {
     // Erasure
     //
     // The erasure of a type variable (§4.4) is the erasure of its leftmost bound.
-    // This method returns null if no bound is declared. This is probably a limitation.
+    // This method returns the wildcard itself if no bound is declared, as Object cannot be solved here.
     //
     @Override
     public ResolvedType erasure() {
-        return boundedType;
+        return boundedType == null ? this : boundedType;
     }
 }

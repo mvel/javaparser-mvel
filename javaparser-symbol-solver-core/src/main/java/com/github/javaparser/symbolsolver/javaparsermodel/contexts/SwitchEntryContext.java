@@ -26,9 +26,7 @@ import static com.github.javaparser.resolution.Navigator.demandParentNode;
 import com.github.javaparser.ast.Node;
 import com.github.javaparser.ast.expr.TypePatternExpr;
 import com.github.javaparser.ast.nodeTypes.SwitchNode;
-import com.github.javaparser.ast.stmt.Statement;
 import com.github.javaparser.ast.stmt.SwitchEntry;
-import com.github.javaparser.resolution.SymbolDeclarator;
 import com.github.javaparser.resolution.TypeSolver;
 import com.github.javaparser.resolution.declarations.ResolvedMethodDeclaration;
 import com.github.javaparser.resolution.declarations.ResolvedReferenceTypeDeclaration;
@@ -37,8 +35,8 @@ import com.github.javaparser.resolution.model.SymbolReference;
 import com.github.javaparser.resolution.model.typesystem.ReferenceTypeImpl;
 import com.github.javaparser.resolution.types.ResolvedType;
 import com.github.javaparser.symbolsolver.javaparsermodel.JavaParserFacade;
-import com.github.javaparser.symbolsolver.javaparsermodel.JavaParserFactory;
 import java.util.List;
+import java.util.Optional;
 import java.util.stream.Collectors;
 
 /**
@@ -81,17 +79,30 @@ public class SwitchEntryContext extends AbstractJavaParserContext<SwitchEntry> {
         }
 
         // look for declaration in this and previous switch entry statements
-        for (SwitchEntry seStmt : switchNode.getEntries()) {
-            for (Statement stmt : seStmt.getStatements()) {
-                SymbolDeclarator symbolDeclarator = JavaParserFactory.getSymbolDeclarator(stmt, typeSolver);
-                SymbolReference<? extends ResolvedValueDeclaration> symbolReference = solveWith(symbolDeclarator, name);
-                if (symbolReference.isSolved()) {
-                    return symbolReference;
+        return solveSymbolOutsideOfLabels(switchNode, name);
+    }
+
+    /**
+     * Solve a symbol used in the statements of this entry. The declarations made by the statements of this entry are
+     * supposed to have been considered already.
+     * <p>
+     * The unqualified names of the constants of an enum are in scope only in the labels.
+     */
+    SymbolReference<? extends ResolvedValueDeclaration> solveSymbolInBody(String name) {
+        return solveSymbolOutsideOfLabels((SwitchNode) demandParentNode(wrappedNode), name);
+    }
+
+    private SymbolReference<? extends ResolvedValueDeclaration> solveSymbolOutsideOfLabels(
+            SwitchNode switchNode, String name) {
+        // The scope of a variable declared in a statement group includes the groups that follow (JLS 6.3)
+        if (wrappedNode.getType() == SwitchEntry.Type.STATEMENT_GROUP) {
+            int position = NodePositions.indexOf(switchNode.getEntries(), wrappedNode);
+            for (int i = position - 1; i >= 0; i--) {
+                Optional<ResolvedValueDeclaration> declaration = StatementContext.findDeclarationIn(
+                        switchNode.getEntry(i).getStatements(), name, typeSolver);
+                if (declaration.isPresent()) {
+                    return SymbolReference.solved(declaration.get());
                 }
-            }
-            // once we reach this switch entry statement, stop: we do not want to look in later switch entry statements
-            if (seStmt == wrappedNode) {
-                break;
             }
         }
 

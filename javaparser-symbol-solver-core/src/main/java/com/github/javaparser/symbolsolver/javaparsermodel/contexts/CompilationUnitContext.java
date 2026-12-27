@@ -31,14 +31,16 @@ import com.github.javaparser.resolution.TypeSolver;
 import com.github.javaparser.resolution.declarations.*;
 import com.github.javaparser.resolution.logic.MethodResolutionLogic;
 import com.github.javaparser.resolution.model.SymbolReference;
+import com.github.javaparser.resolution.types.ResolvedReferenceType;
 import com.github.javaparser.resolution.types.ResolvedType;
 import com.github.javaparser.symbolsolver.javaparsermodel.JavaParserFacade;
 import com.github.javaparser.symbolsolver.javaparsermodel.declarations.JavaParserClassDeclaration;
 import com.github.javaparser.symbolsolver.javaparsermodel.declarations.JavaParserInterfaceDeclaration;
 import com.github.javaparser.symbolsolver.resolution.SymbolSolver;
-import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -52,8 +54,8 @@ public class CompilationUnitContext extends AbstractJavaParserContext<Compilatio
     // already been resolved. The aim is to keep a history of name searches for the
     // same resolution attempt in order to avoid a recursive issue leading to a
     // stackoverflow exception. See issues 4450 & 2720
-    private static ThreadLocal<List<String>> resolvedStaticImport =
-            ThreadLocal.withInitial(() -> new ArrayList<String>());
+    // The types are removed as soon as their visit is over: the outcome of a search must not depend on earlier ones.
+    private static final ThreadLocal<Set<String>> typesVisitedByStaticImports = new ThreadLocal<>();
 
     ///
     /// Static methods
@@ -91,18 +93,29 @@ public class CompilationUnitContext extends AbstractJavaParserContext<Compilatio
             if (importDecl.isStatic()) {
                 if (importDecl.isAsterisk()) {
                     String qName = importDecl.getNameAsString();
-                    // Try to resolve the name in from declarations imported with asterisks only if
-                    // they have not already been analysed, otherwise this can lead to an infinite
-                    // loop via circular dependencies.
-                    if (!isAlreadyResolved(qName)) {
-                        resolvedStaticImport.get().add(qName);
-                        ResolvedTypeDeclaration importedType = typeSolver.solveType(qName);
-
-                        SymbolReference<? extends ResolvedValueDeclaration> ref =
-                                new SymbolSolver(typeSolver).solveSymbolInType(importedType, name);
-                        if (ref.isSolved()) {
-                            resolvedStaticImport.remove(); // clear the search history
-                            return ref;
+                    // Do not visit again a type that is being visited by this very search, otherwise circular static
+                    // imports lead to an infinite loop.
+                    if (typesVisitedByStaticImports.get() == null) {
+                        typesVisitedByStaticImports.set(new HashSet<>());
+                    }
+                    Set<String> visitedTypes = typesVisitedByStaticImports.get();
+                    if (visitedTypes.add(qName)) {
+                        try {
+                            // An import that cannot be resolved must not hide the other ones
+                            SymbolReference<ResolvedReferenceTypeDeclaration> importedType =
+                                    typeSolver.tryToSolveType(qName);
+                            if (importedType.isSolved()) {
+                                SymbolReference<? extends ResolvedValueDeclaration> ref = new SymbolSolver(typeSolver)
+                                        .solveSymbolInType(importedType.getCorrespondingDeclaration(), name);
+                                if (ref.isSolved()) {
+                                    return ref;
+                                }
+                            }
+                        } finally {
+                            visitedTypes.remove(qName);
+                            if (visitedTypes.isEmpty()) {
+                                typesVisitedByStaticImports.remove();
+                            }
                         }
                     }
                 } else {
@@ -120,14 +133,7 @@ public class CompilationUnitContext extends AbstractJavaParserContext<Compilatio
             }
         }
 
-        // Clear of the search history because we don't want this context to be reused
-        // in another search.
-        resolvedStaticImport.remove();
         return SymbolReference.unsolved();
-    }
-
-    private boolean isAlreadyResolved(String qName) {
-        return resolvedStaticImport.get().contains(qName);
     }
 
     @Override
@@ -236,7 +242,10 @@ public class CompilationUnitContext extends AbstractJavaParserContext<Compilatio
         }
 
         if (isCompositeName(name)) {
-            return SymbolReference.adapt(typeSolver.tryToSolveType(name), ResolvedTypeDeclaration.class);
+            SymbolReference<ResolvedReferenceTypeDeclaration> qualified = typeSolver.tryToSolveType(name);
+            return qualified.isSolved()
+                    ? SymbolReference.adapt(qualified, ResolvedTypeDeclaration.class)
+                    : solveInheritedMemberType(name);
         }
         return SymbolReference.unsolved();
     }
@@ -246,6 +255,26 @@ public class CompilationUnitContext extends AbstractJavaParserContext<Compilatio
      */
     protected boolean isCompositeName(String name) {
         return name.contains(".");
+    }
+
+    /*
+     * A member type can be qualified by the name of a type that inherits it, e.g. HashMap.SimpleEntry.
+     */
+    private SymbolReference<ResolvedTypeDeclaration> solveInheritedMemberType(String name) {
+        SymbolReference<ResolvedTypeDeclaration> qualifier = solveType(getType(name));
+        if (qualifier.isSolved()
+                && qualifier.getCorrespondingDeclaration() instanceof ResolvedReferenceTypeDeclaration) {
+            String memberName = getMember(name);
+            for (ResolvedReferenceType ancestor :
+                    qualifier.getCorrespondingDeclaration().asReferenceType().getAllAncestors()) {
+                SymbolReference<ResolvedReferenceTypeDeclaration> member =
+                        typeSolver.tryToSolveType(ancestor.getQualifiedName() + "." + memberName);
+                if (member.isSolved()) {
+                    return SymbolReference.adapt(member, ResolvedTypeDeclaration.class);
+                }
+            }
+        }
+        return SymbolReference.unsolved();
     }
 
     /*
@@ -340,11 +369,14 @@ public class CompilationUnitContext extends AbstractJavaParserContext<Compilatio
                         return SymbolReference.unsolved();
                     }
 
-                    ResolvedTypeDeclaration ref = typeSolver.solveType(importString);
-                    SymbolReference<ResolvedMethodDeclaration> method =
-                            MethodResolutionLogic.solveMethodInType(ref, name, argumentsTypes, true);
-                    if (method.isSolved()) {
-                        return method;
+                    SymbolReference<ResolvedReferenceTypeDeclaration> ref = typeSolver.tryToSolveType(importString);
+                    // An import that cannot be resolved must not hide the other ones
+                    if (ref.isSolved()) {
+                        SymbolReference<ResolvedMethodDeclaration> method = MethodResolutionLogic.solveMethodInType(
+                                ref.getCorrespondingDeclaration(), name, argumentsTypes, true);
+                        if (method.isSolved()) {
+                            return method;
+                        }
                     }
                 } else {
                     String qName = importDecl.getNameAsString();

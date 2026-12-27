@@ -89,6 +89,10 @@ public class JavaSymbolSolver implements SymbolResolver {
         this.typeSolver = typeSolver;
     }
 
+    private JavaParserFacade facade() {
+        return JavaParserFacade.get(typeSolver);
+    }
+
     /**
      * Register this SymbolResolver into a CompilationUnit, so that symbol resolution becomes available to
      * all nodes part of the CompilationUnit.
@@ -121,8 +125,9 @@ public class JavaSymbolSolver implements SymbolResolver {
             }
         }
         if (node instanceof EnumConstantDeclaration) {
-            ResolvedEnumDeclaration enumDeclaration =
-                    node.findAncestor(EnumDeclaration.class).get().resolve().asEnum();
+            ResolvedEnumDeclaration enumDeclaration = toTypeDeclaration(
+                            node.findAncestor(EnumDeclaration.class).get())
+                    .asEnum();
             ResolvedEnumConstantDeclaration resolved = enumDeclaration.getEnumConstants().stream()
                     .filter(c -> ((JavaParserEnumConstantDeclaration) c).getWrappedNode() == node)
                     .findFirst()
@@ -154,8 +159,8 @@ public class JavaSymbolSolver implements SymbolResolver {
             }
         }
         if (node instanceof AnnotationMemberDeclaration) {
-            ResolvedAnnotationDeclaration annotationDeclaration =
-                    node.findAncestor(AnnotationDeclaration.class).get().resolve();
+            ResolvedAnnotationDeclaration annotationDeclaration = resolveDeclaration(
+                    node.findAncestor(AnnotationDeclaration.class).get(), ResolvedAnnotationDeclaration.class);
             ResolvedAnnotationMemberDeclaration resolved = annotationDeclaration.getAnnotationMembers().stream()
                     .filter(c -> ((JavaParserAnnotationMemberDeclaration) c).getWrappedNode() == node)
                     .findFirst()
@@ -191,8 +196,7 @@ public class JavaSymbolSolver implements SymbolResolver {
             }
         }
         if (node instanceof MethodCallExpr) {
-            SymbolReference<ResolvedMethodDeclaration> result =
-                    JavaParserFacade.get(typeSolver).solve((MethodCallExpr) node);
+            SymbolReference<ResolvedMethodDeclaration> result = facade().solve((MethodCallExpr) node);
             if (result.isSolved()) {
                 if (resultClass.isInstance(result.getCorrespondingDeclaration())) {
                     return resultClass.cast(result.getCorrespondingDeclaration());
@@ -203,8 +207,7 @@ public class JavaSymbolSolver implements SymbolResolver {
             }
         }
         if (node instanceof ObjectCreationExpr) {
-            SymbolReference<ResolvedConstructorDeclaration> result =
-                    JavaParserFacade.get(typeSolver).solve((ObjectCreationExpr) node);
+            SymbolReference<ResolvedConstructorDeclaration> result = facade().solve((ObjectCreationExpr) node);
             if (result.isSolved()) {
                 if (resultClass.isInstance(result.getCorrespondingDeclaration())) {
                     return resultClass.cast(result.getCorrespondingDeclaration());
@@ -215,8 +218,7 @@ public class JavaSymbolSolver implements SymbolResolver {
             }
         }
         if (node instanceof NameExpr) {
-            SymbolReference<? extends ResolvedValueDeclaration> result =
-                    JavaParserFacade.get(typeSolver).solve((NameExpr) node);
+            SymbolReference<? extends ResolvedValueDeclaration> result = facade().solve((NameExpr) node);
             if (result.isSolved()) {
                 if (resultClass.isInstance(result.getCorrespondingDeclaration())) {
                     return resultClass.cast(result.getCorrespondingDeclaration());
@@ -227,8 +229,7 @@ public class JavaSymbolSolver implements SymbolResolver {
             }
         }
         if (node instanceof MethodReferenceExpr) {
-            SymbolReference<ResolvedMethodDeclaration> result =
-                    JavaParserFacade.get(typeSolver).solve((MethodReferenceExpr) node);
+            SymbolReference<ResolvedMethodDeclaration> result = facade().solve((MethodReferenceExpr) node);
             if (result.isSolved()) {
                 if (resultClass.isInstance(result.getCorrespondingDeclaration())) {
                     return resultClass.cast(result.getCorrespondingDeclaration());
@@ -239,15 +240,14 @@ public class JavaSymbolSolver implements SymbolResolver {
             }
         }
         if (node instanceof FieldAccessExpr) {
-            SymbolReference<? extends ResolvedValueDeclaration> result =
-                    JavaParserFacade.get(typeSolver).solve((FieldAccessExpr) node);
+            SymbolReference<? extends ResolvedValueDeclaration> result = facade().solve((FieldAccessExpr) node);
             if (result.isSolved()) {
                 if (resultClass.isInstance(result.getCorrespondingDeclaration())) {
                     return resultClass.cast(result.getCorrespondingDeclaration());
                 }
             } else {
                 if ("length".equals(((FieldAccessExpr) node).getName().getId())) {
-                    ResolvedType scopeType = ((FieldAccessExpr) node).getScope().calculateResolvedType();
+                    ResolvedType scopeType = facade().getType(((FieldAccessExpr) node).getScope());
                     if (scopeType.isArray()) {
                         if (resultClass.isInstance(ArrayLengthValueDeclaration.INSTANCE)) {
                             return resultClass.cast(ArrayLengthValueDeclaration.INSTANCE);
@@ -259,8 +259,7 @@ public class JavaSymbolSolver implements SymbolResolver {
             }
         }
         if (node instanceof ThisExpr) {
-            SymbolReference<ResolvedTypeDeclaration> result =
-                    JavaParserFacade.get(typeSolver).solve((ThisExpr) node);
+            SymbolReference<ResolvedTypeDeclaration> result = facade().solve((ThisExpr) node);
             if (result.isSolved()) {
                 if (resultClass.isInstance(result.getCorrespondingDeclaration())) {
                     return resultClass.cast(result.getCorrespondingDeclaration());
@@ -272,7 +271,7 @@ public class JavaSymbolSolver implements SymbolResolver {
         }
         if (node instanceof ExplicitConstructorInvocationStmt) {
             SymbolReference<ResolvedConstructorDeclaration> result =
-                    JavaParserFacade.get(typeSolver).solve((ExplicitConstructorInvocationStmt) node);
+                    facade().solve((ExplicitConstructorInvocationStmt) node);
             if (result.isSolved()) {
                 if (resultClass.isInstance(result.getCorrespondingDeclaration())) {
                     return resultClass.cast(result.getCorrespondingDeclaration());
@@ -292,22 +291,22 @@ public class JavaSymbolSolver implements SymbolResolver {
                 }
                 Node parent = (Node) parentNode.get();
                 if (parent instanceof ConstructorDeclaration) {
-                    Optional<ResolvedParameterDeclaration> resolvedParameterDeclaration =
-                            resolveParameterDeclaration(((ConstructorDeclaration) parent).resolve(), parameter);
+                    Optional<ResolvedParameterDeclaration> resolvedParameterDeclaration = resolveParameterDeclaration(
+                            resolveDeclaration(parent, ResolvedConstructorDeclaration.class), parameter);
                     return resolvedParameterDeclaration
                             .map(rpd -> resultClass.cast(rpd))
                             .orElseThrow(() -> new UnsolvedSymbolException(
                                     "We are unable to resolve the parameter declaration corresponding to " + node));
                 } else if (parent instanceof MethodDeclaration) {
-                    Optional<ResolvedParameterDeclaration> resolvedParameterDeclaration =
-                            resolveParameterDeclaration(((MethodDeclaration) parent).resolve(), parameter);
+                    Optional<ResolvedParameterDeclaration> resolvedParameterDeclaration = resolveParameterDeclaration(
+                            resolveDeclaration(parent, ResolvedMethodDeclaration.class), parameter);
                     return resolvedParameterDeclaration
                             .map(rpd -> resultClass.cast(rpd))
                             .orElseThrow(() -> new UnsolvedSymbolException(
                                     "We are unable to resolve the parameter declaration corresponding to " + node));
                 } else if (parent instanceof RecordDeclaration) {
                     Optional<ResolvedParameterDeclaration> resolvedParameterDeclaration =
-                            resolveParameterDeclaration(((RecordDeclaration) parent).resolve(), parameter);
+                            resolveParameterDeclaration(toTypeDeclaration(parent), parameter);
                     return resolvedParameterDeclaration
                             .map(rpd -> resultClass.cast(rpd))
                             .orElseThrow(() -> new UnsolvedSymbolException(
@@ -333,8 +332,7 @@ public class JavaSymbolSolver implements SymbolResolver {
             }
         }
         if (node instanceof AnnotationExpr) {
-            SymbolReference<ResolvedAnnotationDeclaration> result =
-                    JavaParserFacade.get(typeSolver).solve((AnnotationExpr) node);
+            SymbolReference<ResolvedAnnotationDeclaration> result = facade().solve((AnnotationExpr) node);
             if (result.isSolved()) {
                 if (resultClass.isInstance(result.getCorrespondingDeclaration())) {
                     return resultClass.cast(result.getCorrespondingDeclaration());
@@ -345,8 +343,7 @@ public class JavaSymbolSolver implements SymbolResolver {
             }
         }
         if (node instanceof TypePatternExpr) {
-            SymbolReference<? extends ResolvedValueDeclaration> result =
-                    JavaParserFacade.get(typeSolver).solve((TypePatternExpr) node);
+            SymbolReference<? extends ResolvedValueDeclaration> result = facade().solve((TypePatternExpr) node);
             if (result.isSolved()) {
                 if (resultClass.isInstance(result.getCorrespondingDeclaration())) {
                     return resultClass.cast(result.getCorrespondingDeclaration());
@@ -417,7 +414,7 @@ public class JavaSymbolSolver implements SymbolResolver {
                                     "We are unable to resolve the parameter declaration corresponding to "
                                             + parameter));
                 }
-                return JavaParserFacade.get(typeSolver).convertToUsage(parameter.getType());
+                return facade().convertToUsage(parameter.getType());
             }
 
             @Override
@@ -435,7 +432,7 @@ public class JavaSymbolSolver implements SymbolResolver {
 
     @Override
     public <T> T toResolvedType(Type javaparserType, Class<T> resultClass) {
-        ResolvedType resolvedType = JavaParserFacade.get(typeSolver).convertToUsage(javaparserType);
+        ResolvedType resolvedType = facade().convertToUsage(javaparserType);
         if (resultClass.isInstance(resolvedType)) {
             return resultClass.cast(resolvedType);
         }
@@ -445,7 +442,7 @@ public class JavaSymbolSolver implements SymbolResolver {
 
     @Override
     public ResolvedType calculateType(Expression expression) {
-        return JavaParserFacade.get(typeSolver).getType(expression);
+        return facade().getType(expression);
     }
 
     @Override

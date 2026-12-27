@@ -27,7 +27,10 @@ import com.github.javaparser.resolution.types.ResolvedReferenceType;
 import com.github.javaparser.resolution.types.ResolvedType;
 import com.github.javaparser.resolution.types.ResolvedTypeVariable;
 import com.github.javaparser.resolution.types.ResolvedWildcard;
+import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -112,6 +115,12 @@ public class InferenceVariableType implements ResolvedType {
             }
             return new ResolvedTypeVariable(correspondingTp);
         }
+        if (concreteEquivalent.size() > 1) {
+            Optional<ResolvedType> mostGeneral = mostGeneralType(concreteEquivalent);
+            if (mostGeneral.isPresent()) {
+                return mostGeneral.get();
+            }
+        }
         if (concreteEquivalent.size() == 1) {
             return concreteEquivalent.iterator().next();
         }
@@ -126,6 +135,28 @@ public class InferenceVariableType implements ResolvedType {
             throw new IllegalStateException("Super types are: " + superTypes);
         }
         throw new IllegalStateException("Equivalent types are: " + equivalentTypes);
+    }
+
+    /**
+     * Several arguments can give a type to the same type parameter, e.g. {@code Math.max(a, b)}. If one of the types can
+     * be assigned by all the other ones, that is their least upper bound.
+     */
+    private Optional<ResolvedType> mostGeneralType(Set<ResolvedType> types) {
+        List<ResolvedType> candidates = new ArrayList<>();
+        for (ResolvedType type : types) {
+            // The type of a lambda parameter constrains the type variable as the type it is bound to
+            ResolvedType candidate = type.isConstraint() ? type.asConstraintType().getBound() : type;
+            if (!hasInferenceVariables(candidate) && !candidate.isTypeVariable() && !candidates.contains(candidate)) {
+                candidates.add(candidate);
+            }
+        }
+        if (candidates.size() == 1) {
+            return Optional.of(candidates.get(0));
+        }
+        if (!candidates.stream().allMatch(ResolvedType::isReferenceType)) {
+            return Optional.empty();
+        }
+        return candidates.stream().filter(candidate -> candidates.stream().allMatch(candidate::isAssignableBy)).findFirst();
     }
 
     private boolean hasInferenceVariables(ResolvedType type) {
@@ -143,7 +174,7 @@ public class InferenceVariableType implements ResolvedType {
         }
         if (type.isWildcard()) {
             ResolvedWildcard wildcardType = type.asWildcard();
-            return hasInferenceVariables(wildcardType.getBoundedType());
+            return wildcardType.isBounded() && hasInferenceVariables(wildcardType.getBoundedType());
         }
         return false;
     }

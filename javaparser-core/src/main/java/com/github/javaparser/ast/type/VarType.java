@@ -36,13 +36,18 @@ import com.github.javaparser.ast.visitor.VoidVisitor;
 import com.github.javaparser.metamodel.JavaParserMetaModel;
 import com.github.javaparser.metamodel.VarTypeMetaModel;
 import com.github.javaparser.resolution.Context;
+import com.github.javaparser.resolution.UnsolvedSymbolException;
 import com.github.javaparser.resolution.declarations.ResolvedTypeDeclaration;
 import com.github.javaparser.resolution.model.typesystem.ReferenceTypeImpl;
 import com.github.javaparser.resolution.types.ResolvedArrayType;
 import com.github.javaparser.resolution.types.ResolvedType;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.Function;
 
 /**
  * <h1>A type called "var" waiting for Java to infer it.</h1>
@@ -133,8 +138,34 @@ public class VarType extends Type {
         action.accept(this);
     }
 
+    // The `var` whose type is being inferred by the current thread
+    private static final ThreadLocal<Set<VarType>> BEING_INFERRED = ThreadLocal.withInitial(() -> Collections.newSetFromMap(new IdentityHashMap<>()));
+
     @Override
     public ResolvedType convertToUsage(Context context) {
+        return convertToUsage(context, Expression::calculateResolvedType);
+    }
+
+    /**
+     * @param typeOf computes the type of the expression the variable is initialized with.
+     */
+    public ResolvedType convertToUsage(Context context, Function<Expression, ResolvedType> typeOf) {
+        Set<VarType> beingInferred = BEING_INFERRED.get();
+        if (!beingInferred.add(this)) {
+            // e.g. `var a = a;`, see JLS 14.4.1. It is not valid, but it can be met while the code is being edited
+            throw new UnsolvedSymbolException("Cannot infer the type of a `var` whose initializer refers to itself: " + getParentNode().map(Node::toString).orElse(""));
+        }
+        try {
+            return inferType(context, typeOf);
+        } finally {
+            beingInferred.remove(this);
+            if (beingInferred.isEmpty()) {
+                BEING_INFERRED.remove();
+            }
+        }
+    }
+
+    private ResolvedType inferType(Context context, Function<Expression, ResolvedType> typeOf) {
         Node parent = getParentNode().get();
         if (!(parent instanceof VariableDeclarator)) {
             throw new IllegalStateException("Trying to resolve a `var` which is not in a variable declaration.");
@@ -147,7 +178,7 @@ public class VarType extends Type {
             Optional<ForEachStmt> forEachStmt = forEachStmtWithVariableDeclarator(variableDeclarator);
             if (forEachStmt.isPresent()) {
                 Expression iterable = forEachStmt.get().getIterable();
-                ResolvedType iterType = iterable.calculateResolvedType();
+                ResolvedType iterType = typeOf.apply(iterable);
                 if (iterType instanceof ResolvedArrayType) {
                     // The type of a variable in a for-each loop with an array
                     // is the component type of the array.
@@ -165,7 +196,7 @@ public class VarType extends Type {
                 }
             }
         }
-        return initializer.map(Expression::calculateResolvedType).orElseThrow(() -> new IllegalStateException("Cannot resolve `var` which has no initializer."));
+        return initializer.map(typeOf).orElseThrow(() -> new IllegalStateException("Cannot resolve `var` which has no initializer."));
     }
 
     private Optional<ForEachStmt> forEachStmtWithVariableDeclarator(VariableDeclarator variableDeclarator) {

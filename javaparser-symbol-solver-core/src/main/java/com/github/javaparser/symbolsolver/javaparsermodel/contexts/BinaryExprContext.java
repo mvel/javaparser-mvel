@@ -59,7 +59,7 @@ public class BinaryExprContext extends ExpressionContext<BinaryExpr> {
 
         List<TypePatternExpr> results = new LinkedList<>();
 
-        if (wrappedNode.getRight().containsWithinRange(child)) {
+        if (NodePositions.isWithin(wrappedNode.getRight(), child)) {
             PatternVariableVisitor variableVisitor = new PatternVariableVisitor();
             PatternVariableResult patternsInScope = wrappedNode.getLeft().accept(variableVisitor, null);
 
@@ -84,7 +84,7 @@ public class BinaryExprContext extends ExpressionContext<BinaryExpr> {
 
         List<TypePatternExpr> results = new LinkedList<>();
 
-        if (wrappedNode.getRight().containsWithinRange(child)) {
+        if (NodePositions.isWithin(wrappedNode.getRight(), child)) {
             PatternVariableVisitor variableVisitor = new PatternVariableVisitor();
             PatternVariableResult patternsInScope = wrappedNode.getLeft().accept(variableVisitor, null);
 

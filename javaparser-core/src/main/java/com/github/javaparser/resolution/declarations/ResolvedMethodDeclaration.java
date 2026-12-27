@@ -95,6 +95,9 @@ public interface ResolvedMethodDeclaration extends ResolvedMethodLikeDeclaration
         if (returnType.isTypeVariable()) {
             return false;
         }
-        throw new UnsupportedOperationException("Return-Type-Substituable must be implemented on reference type.");
+        // A covariant return type. A reference type is never a subtype of a primitive type or of void.
+        return !otherResolvedType.isPrimitive()
+                && !otherResolvedType.isVoid()
+                && otherResolvedType.isAssignableBy(returnType);
     }
 }

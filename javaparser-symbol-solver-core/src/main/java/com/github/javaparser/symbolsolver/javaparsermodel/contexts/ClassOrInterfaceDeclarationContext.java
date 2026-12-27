@@ -115,13 +115,21 @@ public class ClassOrInterfaceDeclarationContext extends AbstractJavaParserContex
     @Override
     public List<ResolvedFieldDeclaration> fieldsExposedToChild(Node child) {
         List<ResolvedFieldDeclaration> fields = new LinkedList<>();
-        fields.addAll(this.wrappedNode.resolve().getDeclaredFields());
+        fields.addAll(JavaParserFacade.get(typeSolver)
+                .getTypeDeclaration(this.wrappedNode)
+                .getDeclaredFields());
         this.wrappedNode
                 .getExtendedTypes()
-                .forEach(i -> fields.addAll(i.resolve().asReferenceType().getAllFieldsVisibleToInheritors()));
+                .forEach(i -> fields.addAll(JavaParserFacade.get(typeSolver)
+                        .convertToUsage(i)
+                        .asReferenceType()
+                        .getAllFieldsVisibleToInheritors()));
         this.wrappedNode
                 .getImplementedTypes()
-                .forEach(i -> fields.addAll(i.resolve().asReferenceType().getAllFieldsVisibleToInheritors()));
+                .forEach(i -> fields.addAll(JavaParserFacade.get(typeSolver)
+                        .convertToUsage(i)
+                        .asReferenceType()
+                        .getAllFieldsVisibleToInheritors()));
         return fields;
     }
 

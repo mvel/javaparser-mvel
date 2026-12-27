@@ -22,12 +22,18 @@
 package com.github.javaparser.symbolsolver.javaparsermodel.contexts;
 
 import com.github.javaparser.ast.Node;
-import com.github.javaparser.ast.body.ConstructorDeclaration;
-import com.github.javaparser.ast.body.MethodDeclaration;
-import com.github.javaparser.ast.expr.LambdaExpr;
+import com.github.javaparser.ast.body.VariableDeclarator;
+import com.github.javaparser.ast.expr.Expression;
 import com.github.javaparser.ast.expr.TypePatternExpr;
+import com.github.javaparser.ast.expr.VariableDeclarationExpr;
 import com.github.javaparser.ast.nodeTypes.NodeWithStatements;
+import com.github.javaparser.ast.stmt.BlockStmt;
+import com.github.javaparser.ast.stmt.DoStmt;
+import com.github.javaparser.ast.stmt.ExpressionStmt;
+import com.github.javaparser.ast.stmt.ForStmt;
+import com.github.javaparser.ast.stmt.IfStmt;
 import com.github.javaparser.ast.stmt.Statement;
+import com.github.javaparser.ast.stmt.WhileStmt;
 import com.github.javaparser.resolution.Context;
 import com.github.javaparser.resolution.SymbolDeclarator;
 import com.github.javaparser.resolution.TypeSolver;
@@ -37,9 +43,9 @@ import com.github.javaparser.resolution.model.SymbolReference;
 import com.github.javaparser.resolution.model.Value;
 import com.github.javaparser.resolution.types.ResolvedType;
 import com.github.javaparser.symbolsolver.javaparsermodel.JavaParserFactory;
+import com.github.javaparser.symbolsolver.javaparsermodel.declarations.JavaParserSymbolDeclaration;
 import java.util.Collections;
 import java.util.List;
-import java.util.ListIterator;
 import java.util.Optional;
 
 /**
@@ -51,264 +57,157 @@ public class StatementContext<N extends Statement> extends AbstractJavaParserCon
         super(wrappedNode, typeSolver);
     }
 
+    /**
+     * Solve a symbol used in the given statement, starting from the statements that precede it.
+     */
     public static SymbolReference<? extends ResolvedValueDeclaration> solveInBlock(
             String name, TypeSolver typeSolver, Statement stmt) {
-        Optional<Node> optionalParentNode = stmt.getParentNode();
-        if (!optionalParentNode.isPresent()) {
+        Optional<Node> parentNode = stmt.getParentNode();
+        if (!parentNode.isPresent()) {
             return SymbolReference.unsolved();
         }
-
-        Node parentOfWrappedNode = optionalParentNode.get();
-        if (!(parentOfWrappedNode instanceof NodeWithStatements)) {
-            throw new IllegalArgumentException();
+        Optional<ResolvedValueDeclaration> declaration = findDeclarationBefore(stmt, name, typeSolver);
+        if (declaration.isPresent()) {
+            return SymbolReference.solved(declaration.get());
         }
-
-        NodeWithStatements<?> blockStmt = (NodeWithStatements<?>) parentOfWrappedNode;
-        int position = -1;
-        for (int i = 0; i < blockStmt.getStatements().size(); i++) {
-            if (blockStmt.getStatements().get(i).equals(stmt)) {
-                position = i;
-            }
-        }
-        if (position == -1) {
-            throw new RuntimeException();
-        }
-        for (int i = position - 1; i >= 0; i--) {
-            SymbolDeclarator symbolDeclarator = JavaParserFactory.getSymbolDeclarator(
-                    blockStmt.getStatements().get(i), typeSolver);
-            SymbolReference<? extends ResolvedValueDeclaration> symbolReference = solveWith(symbolDeclarator, name);
-            if (symbolReference.isSolved()) {
-                return symbolReference;
-            }
-        }
-
         // if nothing is found we should ask the parent context
-        return JavaParserFactory.getContext(parentOfWrappedNode, typeSolver).solveSymbol(name);
+        return solveSymbolInParentOf(parentNode.get(), name, typeSolver);
     }
 
+    /**
+     * Same as {@link #solveInBlock(String, TypeSolver, Statement)}, but returns a {@link Value}.
+     */
     public static Optional<Value> solveInBlockAsValue(String name, TypeSolver typeSolver, Statement stmt) {
-        Optional<Node> optionalParentNode = stmt.getParentNode();
-        if (!optionalParentNode.isPresent()) {
+        Optional<Node> parentNode = stmt.getParentNode();
+        if (!parentNode.isPresent()) {
             return Optional.empty();
         }
-
-        Node parentOfWrappedNode = optionalParentNode.get();
-        if (!(parentOfWrappedNode instanceof NodeWithStatements)) {
-            throw new IllegalArgumentException();
+        Optional<ResolvedValueDeclaration> declaration = findDeclarationBefore(stmt, name, typeSolver);
+        if (declaration.isPresent()) {
+            return declaration.map(Value::from);
         }
-
-        NodeWithStatements<?> blockStmt = (NodeWithStatements<?>) parentOfWrappedNode;
-        int position = -1;
-        for (int i = 0; i < blockStmt.getStatements().size(); i++) {
-            if (blockStmt.getStatements().get(i).equals(stmt)) {
-                position = i;
-            }
-        }
-        if (position == -1) {
-            throw new RuntimeException();
-        }
-        for (int i = position - 1; i >= 0; i--) {
-            SymbolDeclarator symbolDeclarator = JavaParserFactory.getSymbolDeclarator(
-                    blockStmt.getStatements().get(i), typeSolver);
-            SymbolReference<? extends ResolvedValueDeclaration> symbolReference = solveWith(symbolDeclarator, name);
-            if (symbolReference.isSolved()) {
-                return Optional.of(Value.from(symbolReference.getCorrespondingDeclaration()));
-            }
-        }
-
         // if nothing is found we should ask the parent context
-        return JavaParserFactory.getContext(parentOfWrappedNode, typeSolver).solveSymbolAsValue(name);
+        return solveSymbolAsValueInParentOf(parentNode.get(), name, typeSolver);
     }
 
-    @Override
-    public Optional<Value> solveSymbolAsValue(String name) {
-
-        // if we're in a multiple Variable declaration line (for ex: double a=0, b=a;)
-        SymbolDeclarator symbolDeclarator = JavaParserFactory.getSymbolDeclarator(wrappedNode, typeSolver);
-        Optional<Value> symbolReference = solveWithAsValue(symbolDeclarator, name);
-        if (symbolReference.isPresent()) {
-            return symbolReference;
+    /**
+     * Find the variable with the given name that is introduced by one of the statements preceding the given one, in the
+     * same block. The closest declaration wins.
+     * <p>
+     * Only the variables declared by a local variable declaration statement (JLS 6.3) and the pattern variables
+     * introduced by a statement (JLS 6.3.2) are in scope in the statements that follow. The variables declared in the
+     * header of a loop, or by the resources of a try statement, are not.
+     */
+    static Optional<ResolvedValueDeclaration> findDeclarationBefore(
+            Statement stmt, String name, TypeSolver typeSolver) {
+        Node parentNode = stmt.getParentNode().orElse(null);
+        if (!(parentNode instanceof NodeWithStatements)) {
+            throw new IllegalArgumentException("The statement is not in a block");
         }
-
-        // If there is no parent
-        if (!getParent().isPresent()) {
-            return Optional.empty();
-        }
-        Context parentContext = getParent().get();
-
-        Optional<Node> optionalParentNode = wrappedNode.getParentNode();
-        if (!optionalParentNode.isPresent()) {
-            return Optional.empty();
-        }
-
-        Node parentOfWrappedNode = optionalParentNode.get();
-
-        if (parentOfWrappedNode instanceof MethodDeclaration) {
-            return parentContext.solveSymbolAsValue(name);
-        }
-        if (parentOfWrappedNode instanceof LambdaExpr) {
-            return parentContext.solveSymbolAsValue(name);
-        }
-        if (!(parentOfWrappedNode instanceof NodeWithStatements)) {
-            return parentContext.solveSymbolAsValue(name);
-        }
-
-        NodeWithStatements<?> nodeWithStmt = (NodeWithStatements<?>) parentOfWrappedNode;
-        int position = -1;
-
-        // Get the position of the wrapped node.
-        for (int i = 0; i < nodeWithStmt.getStatements().size(); i++) {
-            if (nodeWithStmt.getStatements().get(i).equals(wrappedNode)) {
-                position = i;
-            }
-        }
+        List<Statement> statements = ((NodeWithStatements<?>) parentNode).getStatements();
+        int position = NodePositions.indexOf(statements, stmt);
         if (position == -1) {
-            throw new RuntimeException();
+            throw new IllegalStateException("This node is not a statement within the current NodeWithStatements");
         }
+        return findDeclarationIn(statements.subList(0, position), name, typeSolver);
+    }
 
-        // Working backwards from the node, try to solve the symbol. This limits the scope to declarations that appear
-        // prior to usage.
-        for (int statementIndex = position - 1; statementIndex >= 0; statementIndex--) {
-            Statement statement = nodeWithStmt.getStatements().get(statementIndex);
-            symbolDeclarator = JavaParserFactory.getSymbolDeclarator(statement, typeSolver);
-            symbolReference = solveWithAsValue(symbolDeclarator, name);
-            if (symbolReference.isPresent()) {
-                return symbolReference;
+    /**
+     * Find the variable with the given name that is introduced by the last of the given statements to do so.
+     */
+    static Optional<ResolvedValueDeclaration> findDeclarationIn(
+            List<Statement> statements, String name, TypeSolver typeSolver) {
+        for (int i = statements.size() - 1; i >= 0; i--) {
+            Statement statement = statements.get(i);
+            if (statement instanceof ExpressionStmt) {
+                Expression expression = ((ExpressionStmt) statement).getExpression();
+                if (expression instanceof VariableDeclarationExpr) {
+                    for (VariableDeclarator variable : ((VariableDeclarationExpr) expression).getVariables()) {
+                        if (variable.getNameAsString().equals(name)) {
+                            return Optional.of(JavaParserSymbolDeclaration.localVar(variable, typeSolver));
+                        }
+                    }
+                }
+            } else if (statement instanceof IfStmt
+                    || statement instanceof WhileStmt
+                    || statement instanceof DoStmt
+                    || statement instanceof ForStmt) {
+                Context context = JavaParserFactory.getContext(statement, typeSolver);
+                for (TypePatternExpr pattern : ((StatementContext<?>) context).getIntroducedTypePatterns()) {
+                    if (pattern.getNameAsString().equals(name)) {
+                        return Optional.of(JavaParserSymbolDeclaration.patternVar(pattern, typeSolver));
+                    }
+                }
             }
         }
+        return Optional.empty();
+    }
 
-        // If nothing is found we should ask the parent context.
+    private static SymbolReference<? extends ResolvedValueDeclaration> solveSymbolInParentOf(
+            Node parentNode, String name, TypeSolver typeSolver) {
+        Context parentContext = JavaParserFactory.getContext(parentNode, typeSolver);
+        if (parentContext instanceof SwitchEntryContext) {
+            return ((SwitchEntryContext) parentContext).solveSymbolInBody(name);
+        }
+        return parentContext.solveSymbol(name);
+    }
+
+    private static Optional<Value> solveSymbolAsValueInParentOf(Node parentNode, String name, TypeSolver typeSolver) {
+        Context parentContext = JavaParserFactory.getContext(parentNode, typeSolver);
+        if (parentContext instanceof SwitchEntryContext) {
+            return ((SwitchEntryContext) parentContext)
+                    .solveSymbolInBody(name)
+                    .getDeclaration()
+                    .map(Value::from);
+        }
         return parentContext.solveSymbolAsValue(name);
     }
 
     @Override
-    protected Optional<Value> solveWithAsValue(SymbolDeclarator symbolDeclarator, String name) {
-        //        symbolDeclarator.getSymbolDeclarations().get(0).
-        //        ResolvedValueDeclaration resolvedValueDeclaration = symbolDeclarator.getSymbolDeclarations().get(0);
-        //        boolean isVariable = resolvedValueDeclaration.isVariable();
-        // TODO: Try to get the context of the declarator / initialisations -- then check if the declarations themselves
-        // match (or vice versa)
-        return super.solveWithAsValue(symbolDeclarator, name);
+    public Optional<Value> solveSymbolAsValue(String name) {
+        Optional<ResolvedValueDeclaration> declaration = findDeclarationHereOrInHeaderOfParent(name);
+        if (declaration.isPresent()) {
+            return declaration.map(Value::from);
+        }
+        Node parentNode = wrappedNode.getParentNode().orElse(null);
+        if (parentNode == null) {
+            return Optional.empty();
+        }
+        if (parentNode instanceof NodeWithStatements) {
+            return solveInBlockAsValue(name, typeSolver, wrappedNode);
+        }
+        return solveSymbolAsValueInParentOf(parentNode, name, typeSolver);
+    }
+
+    /**
+     * Look among the variables declared by this very statement, e.g. {@code double a=0, b=a;}, and among the pattern
+     * variables that the parent node makes available to this statement, e.g. {@code if (a instanceof String s) s.trim();}
+     */
+    private Optional<ResolvedValueDeclaration> findDeclarationHereOrInHeaderOfParent(String name) {
+        SymbolDeclarator symbolDeclarator = JavaParserFactory.getSymbolDeclarator(wrappedNode, typeSolver);
+        SymbolReference<ResolvedValueDeclaration> symbolReference = solveWith(symbolDeclarator, name);
+        if (symbolReference.isSolved()) {
+            return symbolReference.getDeclaration();
+        }
+        Node parentNode = wrappedNode.getParentNode().orElse(null);
+        // The patterns exposed by a block are the ones introduced by the preceding statements
+        if (parentNode == null || parentNode instanceof BlockStmt) {
+            return Optional.empty();
+        }
+        return findExposedPatternInParentContext(parentNode, name)
+                .getDeclaration()
+                .map(ResolvedValueDeclaration.class::cast);
     }
 
     @Override
     public SymbolReference<? extends ResolvedValueDeclaration> solveSymbol(String name) {
-        return solveSymbol(name, true);
-    }
-
-    /**
-     * Used where a symbol is being used (e.g. solving {@code x} when used as an argument {@code doubleThis(x)}, or calculation {@code return x * 2;}).
-     * @param name the variable / reference / identifier used.
-     * @param iterateAdjacentStmts flag to iterate adjacent statements, should be set to {@code true} except when calling itself in order to prevent revisiting already visited symbols.
-     * @return // FIXME: Better documentation on how this is different to solveSymbolAsValue()
-     */
-    private SymbolReference<? extends ResolvedValueDeclaration> solveSymbol(String name, boolean iterateAdjacentStmts) {
-
-        /*
-         * If we're in a variable declaration line.
-         * Example: {@code double a=0, b=a;}
-         * Example: {@code a instanceof String s;}
-         */
-        SymbolDeclarator symbolDeclarator = JavaParserFactory.getSymbolDeclarator(wrappedNode, typeSolver);
-        SymbolReference<? extends ResolvedValueDeclaration> symbolReference = solveWith(symbolDeclarator, name);
-        if (symbolReference.isSolved()) {
-            return symbolReference;
+        Optional<ResolvedValueDeclaration> declaration = findDeclarationHereOrInHeaderOfParent(name);
+        if (declaration.isPresent()) {
+            return SymbolReference.solved(declaration.get());
         }
-
-        Optional<Node> optionalParentNode = wrappedNode.getParentNode();
-        if (!optionalParentNode.isPresent()) {
-            return SymbolReference.unsolved();
+        if (wrappedNode.getParentNode().orElse(null) instanceof NodeWithStatements) {
+            return solveInBlock(name, typeSolver, wrappedNode);
         }
-
-        Node parentOfWrappedNode = optionalParentNode.get();
-
-        symbolReference = findExposedPatternInParentContext(parentOfWrappedNode, name);
-        if (symbolReference.isSolved()) {
-            return symbolReference;
-        }
-
-        if (parentOfWrappedNode instanceof MethodDeclaration) {
-            return solveSymbolInParentContext(name);
-        }
-        if (parentOfWrappedNode instanceof ConstructorDeclaration) {
-            return solveSymbolInParentContext(name);
-        }
-        if (parentOfWrappedNode instanceof LambdaExpr) {
-            return solveSymbolInParentContext(name);
-        }
-        if (parentOfWrappedNode instanceof NodeWithStatements) {
-            // If we choose to not solve adjacent statements abort the solution process here.
-            // In the calling context (the context that calls this) we will attempt to
-            // resolve all prior adjacent statements, and then the common parent as the fallback.
-            // Then the common parent will check all of its prior adjacent statements, etc.
-
-            // Further below is a more detailed explanation for why we may want to disable this visitation of adjacent
-            // statements
-            // to prevent revisiting the same contexts over and over again.
-            if (!iterateAdjacentStmts) {
-                return SymbolReference.unsolved();
-            }
-
-            NodeWithStatements<?> nodeWithStmt = (NodeWithStatements<?>) parentOfWrappedNode;
-
-            // Assuming the wrapped node exists within the parent's collection of statements...
-            int position = nodeWithStmt.getStatements().indexOf(wrappedNode);
-            if (position == -1) {
-                throw new IllegalStateException("This node is not a statement within the current NodeWithStatements");
-            }
-
-            // Start at the current node and work backwards...
-            ListIterator<Statement> statementListIterator =
-                    nodeWithStmt.getStatements().listIterator(position);
-            while (statementListIterator.hasPrevious()) {
-                Context prevContext = JavaParserFactory.getContext(statementListIterator.previous(), typeSolver);
-                if (prevContext instanceof BlockStmtContext) {
-                    // Issue #3631
-                    // We have an explicit check for "BlockStmtContext" to avoid resolving the variable x with the
-                    // declaration defined in the block preceding the use of the variable
-                    // For example consider the following:
-                    //
-                    // int x = 0;
-                    // void method() {
-                    // {
-                    // var x = 1;
-                    // System.out.println(x); // prints 1
-                    // }
-                    // System.out.println(x); // prints 0
-                    // }
-                    continue;
-                }
-                if (prevContext instanceof StatementContext) {
-                    // We have an explicit check for "StatementContext" to prevent a factorial increase of visited
-                    // statements.
-                    //
-                    // For example consider the following:
-                    //   String a = "a";
-                    //   String b = "b";
-                    //   String c = get();
-                    //
-                    // If we simply call "prevContext.solveSymbol(name)" we will call the current method with the
-                    // adjacent statement "prevContext".
-                    // Then "prevContext" will look at its previous adjacent statement. And so on and so forth.
-                    // When there are no more previous statements in this chain of method calls, we come back to here...
-                    // Then we look at the next "prevContext" which causes the entire process to start again.
-                    // This is how we get a factorial increase in calls to "solveSymbol".
-                    //
-                    // So what we do instead with this check is we pass in a flag to say "Do not look at previous
-                    // adjacent statements".
-                    // Since each visited "prevContext" does not look at its adjacent statements we only visit each
-                    // statement once in this while loop.
-                    symbolReference = ((StatementContext<?>) prevContext).solveSymbol(name, false);
-                } else {
-                    symbolReference = prevContext.solveSymbol(name);
-                }
-                if (symbolReference.isSolved()) {
-                    return symbolReference;
-                }
-            }
-        }
-
-        // If nothing is found, attempt to solve within the parent context
         return solveSymbolInParentContext(name);
     }
 

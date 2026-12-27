@@ -256,6 +256,8 @@ public class MethodReferenceExpr extends Expression implements NodeWithTypeArgum
      * foo should not be considered a type expression as String could be in the expression String::length.
      * This method compares the scope (e.g. foo) with the resolved type, e.g. Foo.
      * If they are different, we consider it to be a primary expression.
+     * Note: this is not reliable, as it compares only the end of the names, and it requires a symbol resolver. The
+     * symbol solver does not use it.
      */
     public boolean isScopePrimaryExpr() {
         return !getScope().calculateResolvedType().erasure().describe().endsWith(getScope().toString());

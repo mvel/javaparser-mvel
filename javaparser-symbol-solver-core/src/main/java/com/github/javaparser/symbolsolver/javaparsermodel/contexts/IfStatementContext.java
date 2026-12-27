@@ -57,13 +57,13 @@ public class IfStatementContext extends StatementContext<IfStmt> {
         Expression condition = wrappedNode.getCondition();
         PatternVariableResult patternsInScope = condition.accept(variableVisitor, null);
 
-        boolean givenNodeIsWithinThenStatement = wrappedNode.getThenStmt().containsWithinRange(child);
+        boolean givenNodeIsWithinThenStatement = NodePositions.isWithin(wrappedNode.getThenStmt(), child);
         if (givenNodeIsWithinThenStatement) {
             results.addAll(patternsInScope.getVariablesIntroducedIfTrue());
         }
 
         wrappedNode.getElseStmt().ifPresent(elseStatement -> {
-            boolean givenNodeIsWithinElseStatement = elseStatement.containsWithinRange(child);
+            boolean givenNodeIsWithinElseStatement = NodePositions.isWithin(elseStatement, child);
             if (givenNodeIsWithinElseStatement) {
                 results.addAll(patternsInScope.getVariablesIntroducedIfFalse());
             }
@@ -89,7 +89,7 @@ public class IfStatementContext extends StatementContext<IfStmt> {
         Expression condition = wrappedNode.getCondition();
         PatternVariableResult patternsInScope = condition.accept(variableVisitor, null);
 
-        NormalCompletionVisitor completionVisitor = new NormalCompletionVisitor();
+        NormalCompletionVisitor completionVisitor = new NormalCompletionVisitor(typeSolver);
         boolean thenCanCompleteNormally = wrappedNode.getThenStmt().accept(completionVisitor, null);
         // If there is no else block, then we can treat it as an empty block which can complete normally by definition
         boolean elseCanCompleteNormally = !wrappedNode.getElseStmt().isPresent()

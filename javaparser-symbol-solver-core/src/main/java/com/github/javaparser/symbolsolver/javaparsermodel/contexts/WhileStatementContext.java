@@ -48,7 +48,7 @@ public class WhileStatementContext extends StatementContext<WhileStmt> {
     public List<TypePatternExpr> typePatternExprsExposedToChild(Node child) {
         List<TypePatternExpr> results = new LinkedList<>();
 
-        boolean givenNodeIsWithinBody = wrappedNode.getBody().containsWithinRange(child);
+        boolean givenNodeIsWithinBody = NodePositions.isWithin(wrappedNode.getBody(), child);
         if (givenNodeIsWithinBody) {
             PatternVariableVisitor variableVisitor = new PatternVariableVisitor();
             Expression condition = wrappedNode.getCondition();

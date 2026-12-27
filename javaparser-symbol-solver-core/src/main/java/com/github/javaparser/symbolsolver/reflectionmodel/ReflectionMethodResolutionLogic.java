@@ -52,14 +52,11 @@ class ReflectionMethodResolutionLogic {
             boolean staticOnly,
             TypeSolver typeSolver,
             ResolvedReferenceTypeDeclaration scopeType,
-            Class clazz) {
+            Class<?> clazz) {
         List<ResolvedMethodDeclaration> methods = new ArrayList<>();
         Predicate<Method> staticOnlyCheck = m -> !staticOnly || (staticOnly && Modifier.isStatic(m.getModifiers()));
-        for (Method method : clazz.getMethods()) {
-            if (method.isBridge()
-                    || method.isSynthetic()
-                    || !method.getName().equals(name)
-                    || !staticOnlyCheck.test(method)) continue;
+        for (Method method : ReflectionMembers.publicMethods(clazz, name)) {
+            if (!staticOnlyCheck.test(method)) continue;
             ResolvedMethodDeclaration methodDeclaration = new ReflectionMethodDeclaration(method, typeSolver);
             methods.add(methodDeclaration);
         }
@@ -95,7 +92,7 @@ class ReflectionMethodResolutionLogic {
             Context invokationContext,
             List<ResolvedType> typeParameterValues,
             ResolvedReferenceTypeDeclaration scopeType,
-            Class clazz) {
+            Class<?> clazz) {
         if (typeParameterValues.size() != scopeType.getTypeParameters().size()) {
             // if it is zero we are going to ignore them
             if (!scopeType.getTypeParameters().isEmpty()) {
@@ -108,12 +105,10 @@ class ReflectionMethodResolutionLogic {
             }
         }
         List<MethodUsage> methods = new ArrayList<>();
-        for (Method method : clazz.getMethods()) {
-            if (method.getName().equals(name) && !method.isBridge() && !method.isSynthetic()) {
-                ResolvedMethodDeclaration methodDeclaration = new ReflectionMethodDeclaration(method, typeSolver);
-                MethodUsage methodUsage = replaceParams(typeParameterValues, scopeType, methodDeclaration);
-                methods.add(methodUsage);
-            }
+        for (Method method : ReflectionMembers.publicMethods(clazz, name)) {
+            ResolvedMethodDeclaration methodDeclaration = new ReflectionMethodDeclaration(method, typeSolver);
+            MethodUsage methodUsage = replaceParams(typeParameterValues, scopeType, methodDeclaration);
+            methods.add(methodUsage);
         }
 
         List<ResolvedReferenceType> ancestors = scopeType.getAncestors();

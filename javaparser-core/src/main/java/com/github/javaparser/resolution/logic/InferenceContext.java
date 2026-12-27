@@ -62,8 +62,21 @@ public class InferenceContext {
     public ResolvedType addPair(ResolvedType target, ResolvedType actual) {
         target = placeInferenceVariables(target);
         actual = placeInferenceVariables(actual);
-        registerCorrespondance(target, actual);
+        if (!isAnyValueOfUnknownType(target, actual)) {
+            registerCorrespondance(target, actual);
+        }
         return target;
+    }
+
+    /**
+     * Everything can be passed to a parameter of type Object, it says nothing about the type of the argument. This is not
+     * the case of a type argument: List&lt;T&gt; corresponds to List&lt;Object&gt; only if T is Object.
+     */
+    private static boolean isAnyValueOfUnknownType(ResolvedType formalType, ResolvedType actualType) {
+        if (formalType.isArray() && actualType.isArray()) {
+            return isAnyValueOfUnknownType(formalType.asArrayType().getComponentType(), actualType.asArrayType().getComponentType());
+        }
+        return actualType instanceof InferenceVariableType && formalType.isReferenceType() && formalType.asReferenceType().isJavaLangObject();
     }
 
     public ResolvedType addSingle(ResolvedType actual) {
@@ -171,8 +184,13 @@ public class InferenceContext {
             }
         } else if (formalType.isReferenceType()) {
             ResolvedReferenceType formalTypeAsReference = formalType.asReferenceType();
-            if (formalTypeAsReference.isJavaLangObject()) {
-                // nothing to do
+            if (formalTypeAsReference.isJavaLangObject() || actualType.isTypeVariable()) {
+                // nothing to do: nothing can be inferred from a type variable that does not belong to the method, such as
+                // the one of `new ArrayList<>()`
+            } else if (actualType.isWildcard()) {
+                if (actualType.asWildcard().isBounded()) {
+                    registerCorrespondance(formalType, actualType.asWildcard().getBoundedType());
+                }
             } else {
                 throw new UnsupportedOperationException(formalType.describe() + " " + actualType.describe());
             }
