@@ -234,7 +234,18 @@ public class MethodCallExprContext extends ExpressionContext<MethodCallExpr> {
                 // argument
                 if (!elementType(parameterType).isReferenceType()
                         || !elementType(parameterType).asReferenceType().isJavaLangObject()) {
-                    MethodResolutionLogic.inferTypes(argumentsTypes.get(i), parameterType, derivedValues);
+                    ResolvedType argumentType = argumentsTypes.get(i);
+                    if (argumentType.isPrimitive() && parameterType.isTypeVariable()) {
+                        // T is an Integer for an int (JLS 18.2.2)
+                        argumentType = new ReferenceTypeImpl(
+                                typeSolver.solveType(argumentType.asPrimitive().getBoxTypeQName()));
+                        ResolvedType derived = derivedValues.get(parameterType.asTypeParameter());
+                        if (derived != null && !derived.equals(argumentType)) {
+                            argumentType =
+                                    LeastUpperBoundLogic.of().lub(new HashSet<>(Arrays.asList(derived, argumentType)));
+                        }
+                    }
+                    MethodResolutionLogic.inferTypes(argumentType, parameterType, derivedValues);
                 }
             }
 

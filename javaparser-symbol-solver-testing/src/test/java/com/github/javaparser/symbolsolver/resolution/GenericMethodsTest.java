@@ -251,6 +251,22 @@ class GenericMethodsTest {
     }
 
     @Test
+    void aPrimitiveArgumentOfAMethodWrittenWithItsPackage() {
+        assertProbesWith(
+                "",
+                "int n = 1; long l = 2; probe(java.util.Objects.requireNonNull(n));"
+                        + " probe(java.util.Objects.requireNonNull(++n)); probe(java.util.Objects.requireNonNull(l));"
+                        + " probe(java.util.Optional.of(n)); probe(java.util.Objects.requireNonNullElse(\"\", \"\"));"
+                        + " probe(java.util.Objects.requireNonNullElse(n, n));",
+                "java.lang.Integer",
+                "java.lang.Integer",
+                "java.lang.Long",
+                "java.util.Optional<java.lang.Integer>",
+                "java.lang.String",
+                "java.lang.Integer");
+    }
+
+    @Test
     void parameterOfALambdaWhoseTypeIsNotInferredYet() {
         String transform =
                 "static <K, V, W> Map<K, W> transform(Map<K, V> map, Function<? super V, W> f) { return null; }";
