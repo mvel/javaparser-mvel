@@ -1066,7 +1066,8 @@ public final class ResolvedTypesCache {
                 if (isDeclarationAffected(current, child, null, changesStatements)) {
                     changesScope = true;
                     // A variable is visible in its own initializer
-                    changesInnerScope |= !isOnlyVariable(current) || !(child instanceof Expression);
+                    changesInnerScope |=
+                            !isOnlyVariable(current) || !(child instanceof Expression) || isUsedIn(child, current);
                 }
                 if (isLoop(current) && child instanceof Expression) {
                     changesStatements = true;
@@ -1095,6 +1096,24 @@ public final class ResolvedTypesCache {
         } else if (affected != null) {
             discardExpression(node, affected, false);
         }
+    }
+
+    /**
+     * Java does not allow it if the type of the variable is inferred, but there can be such an initializer while an AST
+     * is being changed.
+     */
+    private static boolean isUsedIn(Node initializer, Node variable) {
+        String name = ((VariableDeclarator) variable).getNameAsString();
+        Deque<Node> nodes = new ArrayDeque<>();
+        nodes.push(initializer);
+        while (!nodes.isEmpty()) {
+            Node node = nodes.pop();
+            if (node instanceof NameExpr && ((NameExpr) node).getNameAsString().equals(name)) {
+                return true;
+            }
+            node.getChildNodes().forEach(nodes::push);
+        }
+        return false;
     }
 
     private static boolean isOnlyVariable(Node node) {
