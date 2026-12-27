@@ -164,4 +164,29 @@ class InvocationsTest {
                 "java.lang.String[]",
                 "java.lang.String");
     }
+
+    @Test
+    void superCallInAnAnonymousClass() {
+        assertProbes(
+                "class M<K, V> { V set(V v) { return v; } } class A { static <B> M<Class<B>, B> e() {"
+                        + " return new M<Class<B>, B>() { B set(B v) { probe(super.set(v)); return v; } }; } }",
+                "B");
+    }
+
+    @Test
+    void anAnonymousClassAsArgument() {
+        assertProbes(
+                "import java.util.function.*; class A<T> { Iterable<T> kids(T t) { return null; } int count(Consumer<T> c)"
+                        + " { return 0; } Consumer<T> c() { return new Consumer<T>() { public void accept(T t) {"
+                        + " kids(t).forEach(this); probe(count(this)); } }; } }",
+                "int");
+    }
+
+    @Test
+    void aLocalClassAsArgument() {
+        assertProbes(
+                "import java.util.*; import java.util.function.*; class A { <R> void m(Spliterator.OfInt from) {"
+                        + " class S implements IntConsumer { public void accept(int i) { probe(from.tryAdvance(this)); } } } }",
+                "boolean");
+    }
 }
