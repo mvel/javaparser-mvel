@@ -28,6 +28,7 @@ import static com.github.javaparser.Providers.provider;
 import com.github.javaparser.JavaParser;
 import com.github.javaparser.ParserConfiguration;
 import com.github.javaparser.ast.CompilationUnit;
+import com.github.javaparser.ast.Node;
 import com.github.javaparser.ast.modules.ModuleDeclaration;
 import com.github.javaparser.ast.modules.ModuleDirective;
 import com.github.javaparser.resolution.Navigator;
@@ -46,6 +47,7 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -240,6 +242,39 @@ public class JavaParserTypeSolver implements TypeSolver {
                 path -> new SourceDirectoryIndex(
                         path, javaParser.getParserConfiguration().getCharacterEncoding()));
         return index.filesDeclaring(simpleName);
+    }
+
+    /**
+     * Tell the type solver that a source file was created, modified or deleted. The file is parsed again when one of
+     * its types is needed, the other files are not.
+     * <p>
+     * The type solvers containing this one, and the types resolved thanks to them, are updated too.
+     *
+     * @param sourceFile the path of the file, in the source directory of this type solver.
+     */
+    public void invalidate(Path sourceFile) {
+        Path file = sourceFile.toAbsolutePath();
+        Optional<CompilationUnit> obsoleteUnit = parsedFiles.get(file).orElse(Optional.empty());
+        parsedFiles.remove(file);
+        if (file.getParent() != null) {
+            directoryIndexes.remove(file.getParent());
+        }
+        Predicate<ResolvedReferenceTypeDeclaration> obsolete = declaration -> obsoleteUnit.isPresent()
+                && declaration
+                        .toAst()
+                        .flatMap(Node::findCompilationUnit)
+                        .filter(unit -> unit == obsoleteUnit.get())
+                        .isPresent();
+        foundTypes.removeIf(ref -> !ref.isSolved() || obsolete.test(ref.getCorrespondingDeclaration()));
+        if (file.endsWith("module-info.java")) {
+            modulesToExportedPackages.clear();
+            populateModuleInfoCache(srcDir);
+        }
+        if (parent instanceof CombinedTypeSolver) {
+            ((CombinedTypeSolver) parent).invalidateTypes(obsolete);
+        } else {
+            JavaParserFacade.get(this).invalidateTypes();
+        }
     }
 
     @Override

@@ -25,6 +25,7 @@ import com.github.javaparser.resolution.cache.Cache;
 import com.github.javaparser.resolution.cache.CacheStats;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Predicate;
 
 /**
  * This class is used to wrap a Guava {@link com.google.common.cache.Cache}.
@@ -68,6 +69,11 @@ public class GuavaCache<K, V> implements Cache<K, V> {
     @Override
     public void remove(K key) {
         guavaCache.invalidate(key);
+    }
+
+    @Override
+    public void removeIf(Predicate<? super V> condition) {
+        guavaCache.asMap().values().removeIf(condition);
     }
 
     @Override

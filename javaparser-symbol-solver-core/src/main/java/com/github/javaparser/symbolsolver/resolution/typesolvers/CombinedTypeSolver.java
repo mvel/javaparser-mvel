@@ -27,6 +27,7 @@ import com.github.javaparser.resolution.cache.Cache;
 import com.github.javaparser.resolution.declarations.ResolvedReferenceTypeDeclaration;
 import com.github.javaparser.resolution.model.SymbolReference;
 import com.github.javaparser.symbolsolver.cache.GuavaCache;
+import com.github.javaparser.symbolsolver.javaparsermodel.JavaParserFacade;
 import com.google.common.cache.CacheBuilder;
 import java.util.*;
 import java.util.function.Predicate;
@@ -139,6 +140,22 @@ public class CombinedTypeSolver implements TypeSolver {
         // Check if the cache should be reset after inserting
         if (resetCache) {
             typeCache.removeAll();
+            JavaParserFacade.get(this).invalidateTypes();
+        }
+    }
+
+    /**
+     * Forget the types matching the given condition, and the names that could not be solved: they could exist now.
+     * It has to be called when the types known by one of the solvers that were added to this one change.
+     *
+     * @param obsolete the condition matching the type declarations to be forgotten.
+     */
+    public void invalidateTypes(Predicate<ResolvedReferenceTypeDeclaration> obsolete) {
+        typeCache.removeIf(ref -> !ref.isSolved() || obsolete.test(ref.getCorrespondingDeclaration()));
+        if (parent instanceof CombinedTypeSolver) {
+            ((CombinedTypeSolver) parent).invalidateTypes(obsolete);
+        } else {
+            JavaParserFacade.get(this).invalidateTypes();
         }
     }
 

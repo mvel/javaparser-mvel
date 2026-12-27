@@ -22,6 +22,7 @@ package com.github.javaparser.ast;
 
 import static com.github.javaparser.ast.Node.Parsedness.PARSED;
 import static com.github.javaparser.ast.Node.TreeTraversal.PREORDER;
+import static java.util.Collections.emptyList;
 import static java.util.Collections.emptySet;
 import static java.util.Collections.unmodifiableList;
 import static java.util.Spliterator.DISTINCT;
@@ -58,6 +59,7 @@ import com.github.javaparser.printer.configuration.DefaultPrinterConfiguration.C
 import com.github.javaparser.printer.configuration.PrinterConfiguration;
 import com.github.javaparser.resolution.SymbolResolver;
 import com.github.javaparser.utils.LineSeparator;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -182,7 +184,8 @@ public abstract class Node implements Cloneable, HasParentNode<Node>, Visitable,
     private ArrayList<Node> childNodes = new ArrayList<>(0);
 
     @InternalProperty
-    private ArrayList<Comment> orphanComments = new ArrayList<>(0);
+    // null if there is none, that is the case of almost all the nodes
+    private ArrayList<Comment> orphanComments;
 
     @InternalProperty
     private IdentityHashMap<DataKey<?>, Object> data = null;
@@ -191,10 +194,23 @@ public abstract class Node implements Cloneable, HasParentNode<Node>, Visitable,
     private Comment comment;
 
     @InternalProperty
-    private ArrayList<AstObserver> observers = new ArrayList<>(0);
+    // null if there is none, that is the case of almost all the nodes
+    private ArrayList<AstObserver> observers;
 
     @InternalProperty
     private Parsedness parsed = PARSED;
+
+    // These ones are accessed only by ResolvedTypesCache: what was resolved for this node, if anything...
+    @InternalProperty
+    Object resolved;
+
+    // ... by whom, for this node or for its descendants...
+    @InternalProperty
+    ResolvedTypesCache owner;
+
+    // ... and the changes that could affect it
+    @InternalProperty
+    byte changes;
 
     protected Node(TokenRange tokenRange) {
         setTokenRange(tokenRange);
@@ -384,6 +400,10 @@ public abstract class Node implements Cloneable, HasParentNode<Node>, Visitable,
         return Optional.ofNullable(parentNode);
     }
 
+    Node parentOrNull() {
+        return parentNode;
+    }
+
     /**
      * Contains all nodes that have this node set as their parent.
      * You can add and remove nodes from this list by adding or removing nodes from the fields of this node.
@@ -396,12 +416,15 @@ public abstract class Node implements Cloneable, HasParentNode<Node>, Visitable,
 
     public void addOrphanComment(Comment comment) {
         notifyPropertyChange(ObservableProperty.COMMENT, null, comment);
+        if (orphanComments == null) {
+            orphanComments = new ArrayList<>(1);
+        }
         orphanComments.add(comment);
         comment.setParentNode(this);
     }
 
     public boolean removeOrphanComment(Comment comment) {
-        boolean removed = orphanComments.remove(comment);
+        boolean removed = orphanComments != null && orphanComments.remove(comment);
         if (removed) {
             notifyPropertyChange(ObservableProperty.COMMENT, comment, null);
             comment.setParentNode(null);
@@ -425,7 +448,7 @@ public abstract class Node implements Cloneable, HasParentNode<Node>, Visitable,
      * @return all comments that cannot be attributed to a concept
      */
     public List<Comment> getOrphanComments() {
-        return unmodifiableList(orphanComments);
+        return orphanComments == null ? emptyList() : unmodifiableList(orphanComments);
     }
 
     /**
@@ -436,7 +459,7 @@ public abstract class Node implements Cloneable, HasParentNode<Node>, Visitable,
      * @return all Comments within the node as a list
      */
     public List<Comment> getAllContainedComments() {
-        List<Comment> comments = new LinkedList<>(orphanComments);
+        List<Comment> comments = new LinkedList<>(getOrphanComments());
         for (Node child : getChildNodes()) {
             child.getComment().ifPresent(comments::add);
             comments.addAll(child.getAllContainedComments());
@@ -455,7 +478,10 @@ public abstract class Node implements Cloneable, HasParentNode<Node>, Visitable,
         if (newParentNode == parentNode) {
             return this;
         }
-        observers.forEach(o -> o.parentChange(this, parentNode, newParentNode));
+        if (observers != null) {
+            observers.forEach(o -> o.parentChange(this, parentNode, newParentNode));
+        }
+        final Node oldParentNode = parentNode;
         // remove from old parent, if any
         if (parentNode != null) {
             final ArrayList<Node> parentChildNodes = parentNode.childNodes;
@@ -467,9 +493,13 @@ public abstract class Node implements Cloneable, HasParentNode<Node>, Visitable,
             parentChildNodes.trimToSize();
         }
         parentNode = newParentNode;
+        if (oldParentNode != null) {
+            ResolvedTypesCache.onDetached(this, oldParentNode);
+        }
         // add to new parent, if any
         if (parentNode != null) {
             parentNode.childNodes.add(this);
+            ResolvedTypesCache.onAttached(this);
         }
         return this;
     }
@@ -664,19 +694,28 @@ public abstract class Node implements Cloneable, HasParentNode<Node>, Visitable,
     }
 
     public <P> void notifyPropertyChange(ObservableProperty property, P oldValue, P newValue) {
-        this.observers.forEach(o -> o.propertyChange(this, property, oldValue, newValue));
+        if (this.observers != null) {
+            this.observers.forEach(o -> o.propertyChange(this, property, oldValue, newValue));
+        }
+        // After the observers: a type that they resolve is the one before the change
+        ResolvedTypesCache.onChange(this, property, oldValue, newValue);
     }
 
     @Override
     public void unregister(AstObserver observer) {
-        this.observers.remove(observer);
-        this.observers.trimToSize();
+        if (this.observers != null) {
+            this.observers.remove(observer);
+            this.observers.trimToSize();
+        }
     }
 
     @Override
     public void register(AstObserver observer) {
         // Check if the observer is not registered yet.
         // In this case we use a List instead of Set to save on memory space.
+        if (this.observers == null) {
+            this.observers = new ArrayList<>(1);
+        }
         if (!this.observers.contains(observer)) {
             this.observers.add(observer);
         }
@@ -722,7 +761,7 @@ public abstract class Node implements Cloneable, HasParentNode<Node>, Visitable,
 
     @Override
     public boolean isRegistered(AstObserver observer) {
-        return this.observers.contains(observer);
+        return this.observers != null && this.observers.contains(observer);
     }
 
     @Generated("com.github.javaparser.generator.core.node.RemoveMethodGenerator")
@@ -793,8 +832,8 @@ public abstract class Node implements Cloneable, HasParentNode<Node>, Visitable,
      */
     public Node findRootNode() {
         Node n = this;
-        while (n.getParentNode().isPresent()) {
-            n = n.getParentNode().get();
+        for (Node parent = n.parentOrNull(); parent != null; parent = n.parentOrNull()) {
+            n = parent;
         }
         return n;
     }
@@ -836,12 +875,7 @@ public abstract class Node implements Cloneable, HasParentNode<Node>, Visitable,
     }
 
     public SymbolResolver getSymbolResolver() {
-        return findCompilationUnit().map(cu -> {
-            if (cu.containsData(SYMBOL_RESOLVER_KEY)) {
-                return cu.getData(SYMBOL_RESOLVER_KEY);
-            }
-            throw new IllegalStateException("Symbol resolution not configured: to configure consider setting a SymbolResolver in the ParserConfiguration");
-        }).orElseThrow(() -> new IllegalStateException("The node is not inserted in a CompilationUnit"));
+        return ResolvedTypesCache.resolverOf(this);
     }
 
     // We need to expose it because we will need to use it to inject the SymbolSolver
@@ -1116,10 +1150,10 @@ public abstract class Node implements Cloneable, HasParentNode<Node>, Visitable,
      */
     public static class PreOrderIterator implements Iterator<Node> {
 
-        private final Stack<Node> stack = new Stack<>();
+        private final ArrayDeque<Node> stack = new ArrayDeque<>();
 
         public PreOrderIterator(Node node) {
-            stack.add(node);
+            stack.push(node);
         }
 
         @Override
@@ -1129,10 +1163,11 @@ public abstract class Node implements Cloneable, HasParentNode<Node>, Visitable,
 
         @Override
         public Node next() {
+            // NoSuchElementException if there are no more nodes
             Node next = stack.pop();
-            List<Node> children = next.getChildNodes();
+            List<Node> children = next.childNodes;
             for (int i = children.size() - 1; i >= 0; i--) {
-                stack.add(children.get(i));
+                stack.push(children.get(i));
             }
             return next;
         }

@@ -50,10 +50,13 @@ import com.github.javaparser.utils.ClassUtils;
 import com.github.javaparser.utils.CodeGenerationUtils;
 import com.github.javaparser.utils.Utils;
 import java.io.IOException;
+import java.lang.ref.WeakReference;
 import java.nio.charset.Charset;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -78,6 +81,14 @@ import java.util.stream.Collectors;
 public class CompilationUnit extends Node {
 
     private static final String JAVA_LANG = "java.lang";
+
+    // The caches of the types that depend on this compilation unit
+    @InternalProperty
+    private volatile List<WeakReference<ResolvedTypesCache>> dependentCaches = Collections.emptyList();
+
+    // The declarations changed since the last use of these caches. It is accessed only by ResolvedTypesCache.
+    @InternalProperty
+    ResolvedTypesCache.ChangedDeclarations changedDeclarations;
 
     @OptionalProperty
     private PackageDeclaration packageDeclaration;
@@ -859,5 +870,54 @@ public class CompilationUnit extends Node {
             }
         }
         return super.replace(node, replacementNode);
+    }
+
+    @Override
+    public <M> void setData(DataKey<M> key, M object) {
+        boolean isAnotherResolver =
+                key == SYMBOL_RESOLVER_KEY && (!containsData(key) || getData(key) != object);
+        super.setData(key, object);
+        if (isAnotherResolver) {
+            getDependentCaches().forEach(ResolvedTypesCache::invalidateAll);
+        }
+    }
+
+    @Override
+    public void removeData(DataKey<?> key) {
+        super.removeData(key);
+        if (key == SYMBOL_RESOLVER_KEY) {
+            getDependentCaches().forEach(ResolvedTypesCache::invalidateAll);
+        }
+    }
+
+    boolean hasDependentCache(ResolvedTypesCache cache) {
+        for (WeakReference<ResolvedTypesCache> reference : dependentCaches) {
+            if (reference.get() == cache) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    List<ResolvedTypesCache> getDependentCaches() {
+        List<ResolvedTypesCache> caches = new ArrayList<>(dependentCaches.size());
+        for (WeakReference<ResolvedTypesCache> reference : dependentCaches) {
+            ResolvedTypesCache cache = reference.get();
+            if (cache != null) {
+                caches.add(cache);
+            }
+        }
+        return caches;
+    }
+
+    // The list is replaced, not modified, because the compilation units of a type solver are shared among threads
+    synchronized void addDependentCache(ResolvedTypesCache cache) {
+        if (hasDependentCache(cache)) {
+            return;
+        }
+        List<WeakReference<ResolvedTypesCache>> newCaches = new ArrayList<>(dependentCaches.size() + 1);
+        getDependentCaches().forEach(existing -> newCaches.add(new WeakReference<>(existing)));
+        newCaches.add(new WeakReference<>(cache));
+        dependentCaches = newCaches;
     }
 }

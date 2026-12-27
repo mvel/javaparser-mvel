@@ -21,61 +21,61 @@
 
 package com.github.javaparser.symbolsolver.resolution.typeinference;
 
+import com.github.javaparser.ast.DataKey;
 import com.github.javaparser.ast.expr.LambdaExpr;
 import com.github.javaparser.resolution.TypeSolver;
 import com.github.javaparser.resolution.types.ResolvedType;
+import com.google.common.collect.MapMaker;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
+ * The information inferred about a lambda expression.
+ * <p>
+ * It is stored in the lambda expression itself, so that it has the same life as the AST and as the type solver.
+ *
  * @author Federico Tomassetti
  */
 public class TypeInferenceCache {
 
-    private static Map<TypeSolver, IdentityHashMap<LambdaExpr, Map<String, ResolvedType>>> typeForLambdaParameters =
-            new HashMap<>();
-    private static Map<TypeSolver, IdentityHashMap<LambdaExpr, List<InferenceVariable>>> inferenceVariables =
-            new HashMap<>();
+    private static final class Record {
+        private final Map<String, ResolvedType> parameterTypes = new ConcurrentHashMap<>();
+        private volatile List<InferenceVariable> inferenceVariables;
+    }
+
+    // By type solver
+    private static final DataKey<Map<TypeSolver, Record>> RECORDS = new DataKey<Map<TypeSolver, Record>>() {};
+
+    private static Record recordOf(TypeSolver typeSolver, LambdaExpr lambdaExpr) {
+        Map<TypeSolver, Record> records;
+        synchronized (lambdaExpr) {
+            if (!lambdaExpr.containsData(RECORDS)) {
+                lambdaExpr.setData(RECORDS, new MapMaker().weakKeys().makeMap());
+            }
+            records = lambdaExpr.getData(RECORDS);
+        }
+        return records.computeIfAbsent(typeSolver, key -> new Record());
+    }
+
+    private static Optional<Record> findRecord(TypeSolver typeSolver, LambdaExpr lambdaExpr) {
+        return lambdaExpr.findData(RECORDS).map(records -> records.get(typeSolver));
+    }
 
     public static void addRecord(TypeSolver typeSolver, LambdaExpr lambdaExpr, String paramName, ResolvedType type) {
-        if (!typeForLambdaParameters.containsKey(typeSolver)) {
-            typeForLambdaParameters.put(typeSolver, new IdentityHashMap<>());
-        }
-        if (!typeForLambdaParameters.get(typeSolver).containsKey(lambdaExpr)) {
-            typeForLambdaParameters.get(typeSolver).put(lambdaExpr, new HashMap<>());
-        }
-        typeForLambdaParameters.get(typeSolver).get(lambdaExpr).put(paramName, type);
+        recordOf(typeSolver, lambdaExpr).parameterTypes.put(paramName, type);
     }
 
     public static Optional<ResolvedType> retrieve(TypeSolver typeSolver, LambdaExpr lambdaExpr, String paramName) {
-        if (!typeForLambdaParameters.containsKey(typeSolver)) {
-            return Optional.empty();
-        }
-        if (!typeForLambdaParameters.get(typeSolver).containsKey(lambdaExpr)) {
-            return Optional.empty();
-        }
-        if (!typeForLambdaParameters.get(typeSolver).get(lambdaExpr).containsKey(paramName)) {
-            return Optional.empty();
-        }
-        return Optional.of(
-                typeForLambdaParameters.get(typeSolver).get(lambdaExpr).get(paramName));
+        return findRecord(typeSolver, lambdaExpr).map(record -> record.parameterTypes.get(paramName));
     }
 
     public static void recordInferenceVariables(
-            TypeSolver typeSolver, LambdaExpr lambdaExpr, List<InferenceVariable> _inferenceVariables) {
-        if (!inferenceVariables.containsKey(typeSolver)) {
-            inferenceVariables.put(typeSolver, new IdentityHashMap<>());
-        }
-        inferenceVariables.get(typeSolver).put(lambdaExpr, _inferenceVariables);
+            TypeSolver typeSolver, LambdaExpr lambdaExpr, List<InferenceVariable> inferenceVariables) {
+        recordOf(typeSolver, lambdaExpr).inferenceVariables = inferenceVariables;
     }
 
     public static Optional<List<InferenceVariable>> retrieveInferenceVariables(
             TypeSolver typeSolver, LambdaExpr lambdaExpr) {
-        if (!inferenceVariables.containsKey(typeSolver)) {
-            return Optional.empty();
-        }
-        if (!inferenceVariables.get(typeSolver).containsKey(lambdaExpr)) {
-            return Optional.empty();
-        }
-        return Optional.of(inferenceVariables.get(typeSolver).get(lambdaExpr));
+        return findRecord(typeSolver, lambdaExpr).map(record -> record.inferenceVariables);
     }
 }

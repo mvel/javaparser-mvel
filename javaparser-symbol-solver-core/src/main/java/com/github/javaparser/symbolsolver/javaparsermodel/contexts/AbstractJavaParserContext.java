@@ -26,11 +26,13 @@ import static com.github.javaparser.resolution.Navigator.demandParentNode;
 import static java.util.Collections.singletonList;
 
 import com.github.javaparser.ast.Node;
+import com.github.javaparser.ast.ResolvedTypesCache.Lookup;
 import com.github.javaparser.ast.expr.*;
 import com.github.javaparser.ast.nodeTypes.NodeWithOptionalScope;
 import com.github.javaparser.resolution.*;
 import com.github.javaparser.resolution.declarations.ResolvedMethodDeclaration;
 import com.github.javaparser.resolution.declarations.ResolvedReferenceTypeDeclaration;
+import com.github.javaparser.resolution.declarations.ResolvedTypeDeclaration;
 import com.github.javaparser.resolution.declarations.ResolvedTypeParameterDeclaration;
 import com.github.javaparser.resolution.declarations.ResolvedValueDeclaration;
 import com.github.javaparser.resolution.model.SymbolReference;
@@ -164,7 +166,7 @@ public abstract class AbstractJavaParserContext<N extends Node> implements Conte
             switch (localResolutionResults.size()) {
                 case 0:
                     // Delegate solving to the parent context.
-                    return parentContext.solveSymbol(name);
+                    return searchSymbol(parentContext, name);
 
                 case 1:
                     TypePatternExpr typePatternExpr =
@@ -178,7 +180,34 @@ public abstract class AbstractJavaParserContext<N extends Node> implements Conte
             }
         }
 
-        return parentContext.solveSymbol(name);
+        return searchSymbol(parentContext, name);
+    }
+
+    private SymbolReference<? extends ResolvedValueDeclaration> searchSymbol(Context context, String name) {
+        return searchSymbol(context, name, typeSolver);
+    }
+
+    static SymbolReference<? extends ResolvedValueDeclaration> searchSymbol(
+            Context context, String name, TypeSolver typeSolver) {
+        return JavaParserFacade.get(typeSolver).lookup(Lookup.SYMBOL, context, name, () -> context.solveSymbol(name));
+    }
+
+    static Optional<Value> searchValue(Context context, String name, TypeSolver typeSolver) {
+        return JavaParserFacade.get(typeSolver)
+                .lookup(Lookup.VALUE, context, name, () -> context.solveSymbolAsValue(name));
+    }
+
+    @Override
+    public SymbolReference<ResolvedTypeDeclaration> solveTypeInParentContext(
+            String name, List<ResolvedType> typeArguments) {
+        Context parentContext = getParent().orElse(null);
+        if (parentContext == null) {
+            return SymbolReference.unsolved();
+        }
+        // The type arguments are not relevant, but their number is
+        String key = typeArguments == null ? name : name + '<' + typeArguments.size();
+        return JavaParserFacade.get(typeSolver)
+                .lookup(Lookup.TYPE, parentContext, key, () -> parentContext.solveType(name, typeArguments));
     }
 
     ///

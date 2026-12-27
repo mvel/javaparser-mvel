@@ -149,7 +149,7 @@ public class StatementContext<N extends Statement> extends AbstractJavaParserCon
         if (parentContext instanceof SwitchEntryContext) {
             return ((SwitchEntryContext) parentContext).solveSymbolInBody(name);
         }
-        return parentContext.solveSymbol(name);
+        return searchSymbol(parentContext, name, typeSolver);
     }
 
     private static Optional<Value> solveSymbolAsValueInParentOf(Node parentNode, String name, TypeSolver typeSolver) {
@@ -160,7 +160,7 @@ public class StatementContext<N extends Statement> extends AbstractJavaParserCon
                     .getDeclaration()
                     .map(Value::from);
         }
-        return parentContext.solveSymbolAsValue(name);
+        return searchValue(parentContext, name, typeSolver);
     }
 
     @Override

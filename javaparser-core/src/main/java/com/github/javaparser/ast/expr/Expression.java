@@ -25,6 +25,7 @@ import com.github.javaparser.TokenRange;
 import com.github.javaparser.ast.AllFieldsConstructor;
 import com.github.javaparser.ast.Generated;
 import com.github.javaparser.ast.Node;
+import com.github.javaparser.ast.ResolvedTypesCache;
 import com.github.javaparser.ast.nodeTypes.NodeWithOptionalScope;
 import com.github.javaparser.ast.nodeTypes.NodeWithTypeArguments;
 import com.github.javaparser.ast.visitor.CloneVisitor;
@@ -568,7 +569,7 @@ public abstract class Expression extends Node {
      * returns the type associated with the node.
      */
     public ResolvedType calculateResolvedType() {
-        return getSymbolResolver().calculateType(this);
+        return ResolvedTypesCache.typeOf(this);
     }
 
     @Generated("com.github.javaparser.generator.core.node.TypeCastingGenerator")

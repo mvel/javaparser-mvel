@@ -27,6 +27,7 @@ import java.util.Collections;
 import java.util.Map;
 import java.util.Optional;
 import java.util.WeakHashMap;
+import java.util.function.Predicate;
 
 /**
  * A cache implementation that stores the information in memory.
@@ -69,6 +70,13 @@ public class InMemoryCache<K, V> implements Cache<K, V> {
     @Override
     public void remove(K key) {
         mappedValues.remove(key);
+    }
+
+    @Override
+    public void removeIf(Predicate<? super V> condition) {
+        synchronized (mappedValues) {
+            mappedValues.values().removeIf(condition);
+        }
     }
 
     @Override

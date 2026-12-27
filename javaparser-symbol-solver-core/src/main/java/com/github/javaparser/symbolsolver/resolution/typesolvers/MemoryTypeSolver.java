@@ -24,6 +24,7 @@ package com.github.javaparser.symbolsolver.resolution.typesolvers;
 import com.github.javaparser.resolution.TypeSolver;
 import com.github.javaparser.resolution.declarations.ResolvedReferenceTypeDeclaration;
 import com.github.javaparser.resolution.model.SymbolReference;
+import com.github.javaparser.symbolsolver.javaparsermodel.JavaParserFacade;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
@@ -79,7 +80,12 @@ public class MemoryTypeSolver implements TypeSolver {
     }
 
     public void addDeclaration(String name, ResolvedReferenceTypeDeclaration typeDeclaration) {
-        this.declarationMap.put(name, typeDeclaration);
+        ResolvedReferenceTypeDeclaration obsolete = this.declarationMap.put(name, typeDeclaration);
+        if (parent instanceof CombinedTypeSolver) {
+            ((CombinedTypeSolver) parent).invalidateTypes(declaration -> declaration == obsolete);
+        } else {
+            JavaParserFacade.get(this).invalidateTypes();
+        }
     }
 
     @Override

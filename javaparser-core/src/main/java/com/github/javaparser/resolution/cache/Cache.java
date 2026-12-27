@@ -20,6 +20,7 @@
 package com.github.javaparser.resolution.cache;
 
 import java.util.Optional;
+import java.util.function.Predicate;
 
 /**
  * A contract that defines a semi-persistent mapping of keys and values.
@@ -60,6 +61,17 @@ public interface Cache<K, V> {
      * @param key The key to be discarded.
      */
     void remove(K key);
+
+    /**
+     * Remove all the entries with a value that matches the given condition.
+     * <p>
+     * By default all the entries are removed. The implementations that can enumerate their entries should override it.
+     *
+     * @param condition the condition that the values to be removed match.
+     */
+    default void removeIf(Predicate<? super V> condition) {
+        removeAll();
+    }
 
     /**
      * Discards all entries in the cache.

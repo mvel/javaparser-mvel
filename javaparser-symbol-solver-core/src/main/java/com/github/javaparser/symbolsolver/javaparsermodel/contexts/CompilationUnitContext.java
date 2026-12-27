@@ -57,6 +57,14 @@ public class CompilationUnitContext extends AbstractJavaParserContext<Compilatio
     // The types are removed as soon as their visit is over: the outcome of a search must not depend on earlier ones.
     private static final ThreadLocal<Set<String>> typesVisitedByStaticImports = new ThreadLocal<>();
 
+    /**
+     * @return true if the search being done by this thread is a part of a search through the static imports. Its outcome
+     * can be incomplete, because the types that are already being visited are skipped.
+     */
+    public static boolean isSearchRestricted() {
+        return typesVisitedByStaticImports.get() != null;
+    }
+
     ///
     /// Static methods
     ///

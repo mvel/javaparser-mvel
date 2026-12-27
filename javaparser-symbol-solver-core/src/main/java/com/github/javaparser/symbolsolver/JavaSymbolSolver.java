@@ -85,12 +85,30 @@ public class JavaSymbolSolver implements SymbolResolver {
 
     private TypeSolver typeSolver;
 
+    @SuppressWarnings({"unused", "FieldCanBeLocal"})
+    private JavaParserFacade facade;
+
     public JavaSymbolSolver(@NotNull TypeSolver typeSolver) {
         this.typeSolver = typeSolver;
     }
 
+    /**
+     * @return the type solver used to resolve the types.
+     */
+    public TypeSolver getTypeSolver() {
+        return typeSolver;
+    }
+
+    /*
+     * The facades are weakly referenced: this field keeps the one that is being used, with the types that it resolved.
+     * It has to be looked up each time because it changes when a parent is assigned to the type solver.
+     */
     private JavaParserFacade facade() {
-        return JavaParserFacade.get(typeSolver);
+        JavaParserFacade current = JavaParserFacade.get(typeSolver);
+        if (facade != current) {
+            facade = current;
+        }
+        return current;
     }
 
     /**

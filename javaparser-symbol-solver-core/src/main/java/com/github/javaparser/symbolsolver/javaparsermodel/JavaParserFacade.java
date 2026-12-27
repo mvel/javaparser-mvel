@@ -25,9 +25,9 @@ import static com.github.javaparser.resolution.Navigator.demandParentNode;
 import static com.github.javaparser.resolution.model.SymbolReference.solved;
 import static com.github.javaparser.resolution.model.SymbolReference.unsolved;
 
-import com.github.javaparser.ast.DataKey;
 import com.github.javaparser.ast.Node;
 import com.github.javaparser.ast.NodeList;
+import com.github.javaparser.ast.ResolvedTypesCache;
 import com.github.javaparser.ast.body.*;
 import com.github.javaparser.ast.expr.*;
 import com.github.javaparser.ast.stmt.ExplicitConstructorInvocationStmt;
@@ -45,13 +45,18 @@ import com.github.javaparser.resolution.types.ResolvedPrimitiveType;
 import com.github.javaparser.resolution.types.ResolvedReferenceType;
 import com.github.javaparser.resolution.types.ResolvedType;
 import com.github.javaparser.symbolsolver.JavaSymbolSolver;
+import com.github.javaparser.symbolsolver.javaparsermodel.contexts.ClassOrInterfaceDeclarationExtendsContext;
+import com.github.javaparser.symbolsolver.javaparsermodel.contexts.CompilationUnitContext;
 import com.github.javaparser.symbolsolver.javaparsermodel.contexts.FieldAccessContext;
 import com.github.javaparser.symbolsolver.javaparsermodel.declarations.JavaParserAnonymousClassDeclaration;
 import com.github.javaparser.symbolsolver.javaparsermodel.declarations.JavaParserEnumDeclaration;
 import com.github.javaparser.symbolsolver.resolution.SymbolSolver;
 import com.github.javaparser.symbolsolver.resolution.typesolvers.ReflectionTypeSolver;
 import com.github.javaparser.utils.Log;
+import com.google.common.collect.MapMaker;
 import java.util.*;
+import java.util.concurrent.ConcurrentMap;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 /**
@@ -63,15 +68,19 @@ public class JavaParserFacade {
 
     // Start of static class
 
-    private static final DataKey<ResolvedType> TYPE_WITH_LAMBDAS_RESOLVED = new DataKey<ResolvedType>() {};
-    private static final DataKey<ResolvedType> TYPE_WITHOUT_LAMBDAS_RESOLVED = new DataKey<ResolvedType>() {};
-
-    private static final Map<TypeSolver, JavaParserFacade> instances = new WeakHashMap<>();
+    /*
+     * The facades reference their type solver, hence they have to be weakly referenced too, otherwise neither of them
+     * could ever be garbage collected. A facade is kept alive by the symbol resolvers using it, and by the nodes with a
+     * type that it resolved.
+     * The type solvers are compared by identity, because the hash code of some of them changes when they are modified.
+     */
+    private static final ConcurrentMap<TypeSolver, JavaParserFacade> instances =
+            new MapMaker().weakKeys().weakValues().makeMap();
 
     private static final String JAVA_LANG_STRING = String.class.getCanonicalName();
 
     /**
-     * Note that the addition of the modifier {@code synchronized} is specific and directly in response to issue #2668.
+     * This method can be called concurrently, see issue #2668.
      * <br>This <strong>MUST NOT</strong> be misinterpreted as a signal that JavaParser is safe to use within a multi-threaded environment.
      * <br>
      * <br>Additional discussion and context from a user attempting multithreading can be found within issue #2671 .
@@ -80,8 +89,10 @@ public class JavaParserFacade {
      * @see <a href="https://github.com/javaparser/javaparser/issues/2668">https://github.com/javaparser/javaparser/issues/2668</a>
      * @see <a href="https://github.com/javaparser/javaparser/issues/2671">https://github.com/javaparser/javaparser/issues/2671</a>
      */
-    public static synchronized JavaParserFacade get(TypeSolver typeSolver) {
-        return instances.computeIfAbsent(typeSolver.getRoot(), JavaParserFacade::new);
+    public static JavaParserFacade get(TypeSolver typeSolver) {
+        TypeSolver root = typeSolver.getRoot();
+        JavaParserFacade facade = instances.get(root);
+        return facade != null ? facade : instances.computeIfAbsent(root, JavaParserFacade::new);
     }
 
     /**
@@ -98,6 +109,8 @@ public class JavaParserFacade {
     private final Solver symbolSolver;
     private final SymbolResolver symbolResolver;
 
+    private final ResolvedTypesCache resolvedTypes;
+
     private FailureHandler failureHandler;
 
     private JavaParserFacade(TypeSolver typeSolver) {
@@ -105,11 +118,31 @@ public class JavaParserFacade {
         this.symbolSolver = new SymbolSolver(typeSolver);
         this.typeExtractor = TypeExtractor.create(this.typeSolver, this);
         this.failureHandler = new FailureHandler();
+        this.resolvedTypes = new ResolvedTypesCache(this);
         this.symbolResolver = new JavaSymbolSolver(this.typeSolver);
     }
 
     public TypeSolver getTypeSolver() {
         return typeSolver;
+    }
+
+    /**
+     * Forget all the types that were resolved. It has to be called when the types known by the type solver change.
+     * <p>
+     * It is not necessary to call it after changing the AST: the types affected by the change are discarded
+     * automatically.
+     */
+    public void invalidateTypes() {
+        resolvedTypes.invalidateAll();
+    }
+
+    /**
+     * @return true if the type of the node is already known, i.e. if {@link #getType(Node)} is immediate.
+     */
+    public boolean isTypeCached(Node node) {
+        return resolvedTypes.get(node, true) != null
+                || resolvedTypes.get(node, false) != null
+                || resolvedTypes.getDenotedType(node) != null;
     }
 
     public Solver getSymbolSolver() {
@@ -383,6 +416,11 @@ public class JavaParserFacade {
      * the type itself when used on the name of type.
      */
     public ResolvedType getType(Node node) {
+        ResolvedType denotedType = resolvedTypes.getDenotedType(node);
+        if (denotedType != null) {
+            return denotedType;
+        }
+        int version = resolvedTypes.version();
         try {
             return getType(node, true);
         } catch (UnsolvedSymbolException e) {
@@ -394,7 +432,9 @@ public class JavaParserFacade {
                         && typeDeclaration.getCorrespondingDeclaration() instanceof ResolvedReferenceTypeDeclaration) {
                     ResolvedReferenceTypeDeclaration resolvedReferenceTypeDeclaration =
                             (ResolvedReferenceTypeDeclaration) typeDeclaration.getCorrespondingDeclaration();
-                    return ReferenceTypeImpl.undeterminedParameters(resolvedReferenceTypeDeclaration);
+                    denotedType = ReferenceTypeImpl.undeterminedParameters(resolvedReferenceTypeDeclaration);
+                    resolvedTypes.putDenotedType(node, denotedType, version);
+                    return denotedType;
                 }
             }
             throw failureHandler.handle(e);
@@ -408,41 +448,54 @@ public class JavaParserFacade {
      * resolution is as relevant as possible.
      */
     public ResolvedType getType(Node node, boolean solveLambdas) {
-        if (solveLambdas) {
-            if (!node.containsData(TYPE_WITH_LAMBDAS_RESOLVED)) {
+        ResolvedType cachedType = resolvedTypes.get(node, solveLambdas);
+        if (cachedType != null) {
+            return cachedType;
+        }
+        int version = resolvedTypes.version();
 
-                if (node instanceof MethodCallExpr) {
-                    MethodCallExpr methodCallExpr = (MethodCallExpr) node;
-                    for (Node arg : methodCallExpr.getArguments()) {
-                        if (!arg.containsData(TYPE_WITH_LAMBDAS_RESOLVED)) {
-                            getType(arg, true);
-                        }
-                    }
-                }
-                ResolvedType res = getTypeConcrete(node, solveLambdas);
-                if (res == null) {
-                    throw new IllegalStateException("Resolved type is null for node: " + node);
-                }
-                node.setData(TYPE_WITH_LAMBDAS_RESOLVED, res);
-                Log.trace("getType on %s  -> %s", () -> node, () -> res);
+        if (solveLambdas && node instanceof MethodCallExpr) {
+            for (Node arg : ((MethodCallExpr) node).getArguments()) {
+                getType(arg, true);
             }
-            return node.getData(TYPE_WITH_LAMBDAS_RESOLVED);
+            // The type could have been resolved while resolving the arguments
+            cachedType = resolvedTypes.get(node, true);
+            if (cachedType != null) {
+                return cachedType;
+            }
         }
-
-        // Try to return a value from the cache of resolved types using lambda expressions
-        Optional<ResolvedType> res = node.findData(TYPE_WITH_LAMBDAS_RESOLVED);
-        if (res.isPresent()) {
-            return res.get();
+        ResolvedType type = getTypeConcrete(node, solveLambdas);
+        if (type == null) {
+            throw new IllegalStateException("Resolved type is null for node: " + node);
         }
+        resolvedTypes.put(node, solveLambdas, type, version);
+        Log.trace("getType on %s (solveLambdas=%s) -> %s", () -> node, () -> solveLambdas, () -> type);
+        return type;
+    }
 
-        // else try to return a value from the cache of resolved types without lambda expressions
-        // Or resolves the node type without resolving the lambda expressions
-        return node.findData(TYPE_WITHOUT_LAMBDAS_RESOLVED).orElseGet(() -> {
-            ResolvedType resType = getTypeConcrete(node, solveLambdas);
-            node.setData(TYPE_WITHOUT_LAMBDAS_RESOLVED, resType);
-            Log.trace("getType on %s (no solveLambdas) -> %s", () -> node, () -> res);
-            return resType;
-        });
+    /**
+     * Search a name from the given context, unless the outcome is already known. It is meant to be used by the contexts
+     * to continue a search in their parent: this way the search stops at the first block, or type declaration, that was
+     * already asked for the same name.
+     */
+    @SuppressWarnings("unchecked")
+    public <T> T lookup(ResolvedTypesCache.Lookup kind, Context context, String name, Supplier<T> search) {
+        Node scope = context.getWrappedNode();
+        if (!ResolvedTypesCache.storesLookups(scope)
+                // It has the same node as the context of the body, but it does not find the same types
+                || context instanceof ClassOrInterfaceDeclarationExtendsContext) {
+            return search.get();
+        }
+        Object known = resolvedTypes.getLookup(kind, scope, name);
+        if (known != null) {
+            return (T) known;
+        }
+        int version = resolvedTypes.version();
+        T result = search.get();
+        if (!CompilationUnitContext.isSearchRestricted()) {
+            resolvedTypes.putLookup(kind, scope, name, result, version);
+        }
+        return result;
     }
 
     private static boolean isNotInferred(ResolvedType type) {
@@ -981,6 +1034,8 @@ public class JavaParserFacade {
     }
 
     public ResolvedReferenceTypeDeclaration getTypeDeclaration(TypeDeclaration<?> typeDeclaration) {
+        // The types that are resolved from now on can depend on the declaration
+        resolvedTypes.dependsOn(typeDeclaration);
         return symbolResolver.toTypeDeclaration(typeDeclaration);
     }
 

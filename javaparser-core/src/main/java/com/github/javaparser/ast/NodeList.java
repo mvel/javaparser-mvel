@@ -166,6 +166,10 @@ public class NodeList<N extends Node> implements List<N>, Iterable<N>, HasParent
 
     @Override
     public void sort(Comparator<? super N> comparator) {
+        if (parentNode != null) {
+            // The scope of the local variables depends on the order of the statements
+            ResolvedTypesCache.onChange(parentNode, null, null, this);
+        }
         innerList.sort(comparator);
     }
 
@@ -484,14 +488,24 @@ public class NodeList<N extends Node> implements List<N>, Iterable<N>, HasParent
 
     private void notifyElementAdded(int index, Node nodeAddedOrRemoved) {
         this.observers.forEach(o -> o.listChange(this, AstObserver.ListChangeType.ADDITION, index, nodeAddedOrRemoved));
+        discardResolvedTypes(null, nodeAddedOrRemoved);
+    }
+
+    // To be called after the observers: a type that they resolve is the one before the change
+    private void discardResolvedTypes(Node oldElement, Node newElement) {
+        if (parentNode != null) {
+            ResolvedTypesCache.onChange(parentNode, null, oldElement, newElement);
+        }
     }
 
     private void notifyElementRemoved(int index, Node nodeAddedOrRemoved) {
         this.observers.forEach(o -> o.listChange(this, AstObserver.ListChangeType.REMOVAL, index, nodeAddedOrRemoved));
+        discardResolvedTypes(nodeAddedOrRemoved, null);
     }
 
     private void notifyElementReplaced(int index, Node nodeAddedOrRemoved) {
         this.observers.forEach(o -> o.listReplacement(this, index, this.get(index), nodeAddedOrRemoved));
+        discardResolvedTypes(this.get(index), nodeAddedOrRemoved);
     }
 
     @Override
