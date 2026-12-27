@@ -30,6 +30,7 @@ import com.github.javaparser.ast.stmt.SwitchEntry;
 import com.github.javaparser.resolution.TypeSolver;
 import com.github.javaparser.resolution.declarations.ResolvedMethodDeclaration;
 import com.github.javaparser.resolution.declarations.ResolvedReferenceTypeDeclaration;
+import com.github.javaparser.resolution.declarations.ResolvedTypeDeclaration;
 import com.github.javaparser.resolution.declarations.ResolvedValueDeclaration;
 import com.github.javaparser.resolution.model.SymbolReference;
 import com.github.javaparser.resolution.model.typesystem.ReferenceTypeImpl;
@@ -107,6 +108,21 @@ public class SwitchEntryContext extends AbstractJavaParserContext<SwitchEntry> {
         }
 
         return solveSymbolInParentContext(name);
+    }
+
+    @Override
+    public SymbolReference<ResolvedTypeDeclaration> solveType(String name, List<ResolvedType> typeArguments) {
+        SwitchNode switchNode = (SwitchNode) demandParentNode(wrappedNode);
+        int position = NodePositions.indexOf(switchNode.getEntries(), wrappedNode);
+        boolean isStatementGroup = wrappedNode.getType() == SwitchEntry.Type.STATEMENT_GROUP;
+        for (int i = position; i >= (isStatementGroup ? 0 : position); i--) {
+            Optional<SymbolReference<ResolvedTypeDeclaration>> localType =
+                    StatementContext.solveLocalType(switchNode.getEntry(i).getStatements(), name, typeSolver);
+            if (localType.isPresent()) {
+                return localType.get();
+            }
+        }
+        return solveTypeInParentContext(name, typeArguments);
     }
 
     @Override

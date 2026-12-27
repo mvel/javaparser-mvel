@@ -22,6 +22,7 @@
 package com.github.javaparser.symbolsolver.javaparsermodel.contexts;
 
 import com.github.javaparser.ast.Node;
+import com.github.javaparser.ast.body.TypeDeclaration;
 import com.github.javaparser.ast.body.VariableDeclarator;
 import com.github.javaparser.ast.expr.Expression;
 import com.github.javaparser.ast.expr.TypePatternExpr;
@@ -32,16 +33,20 @@ import com.github.javaparser.ast.stmt.DoStmt;
 import com.github.javaparser.ast.stmt.ExpressionStmt;
 import com.github.javaparser.ast.stmt.ForStmt;
 import com.github.javaparser.ast.stmt.IfStmt;
+import com.github.javaparser.ast.stmt.LocalClassDeclarationStmt;
+import com.github.javaparser.ast.stmt.LocalRecordDeclarationStmt;
 import com.github.javaparser.ast.stmt.Statement;
 import com.github.javaparser.ast.stmt.WhileStmt;
 import com.github.javaparser.resolution.Context;
 import com.github.javaparser.resolution.SymbolDeclarator;
 import com.github.javaparser.resolution.TypeSolver;
 import com.github.javaparser.resolution.declarations.ResolvedMethodDeclaration;
+import com.github.javaparser.resolution.declarations.ResolvedTypeDeclaration;
 import com.github.javaparser.resolution.declarations.ResolvedValueDeclaration;
 import com.github.javaparser.resolution.model.SymbolReference;
 import com.github.javaparser.resolution.model.Value;
 import com.github.javaparser.resolution.types.ResolvedType;
+import com.github.javaparser.symbolsolver.javaparsermodel.JavaParserFacade;
 import com.github.javaparser.symbolsolver.javaparsermodel.JavaParserFactory;
 import com.github.javaparser.symbolsolver.javaparsermodel.declarations.JavaParserSymbolDeclaration;
 import java.util.Collections;
@@ -55,6 +60,35 @@ public class StatementContext<N extends Statement> extends AbstractJavaParserCon
 
     public StatementContext(N wrappedNode, TypeSolver typeSolver) {
         super(wrappedNode, typeSolver);
+    }
+
+    /**
+     * The scope of a local class is the block, or the switch block, that declares it (JLS 6.3).
+     *
+     * @param name the name of a class that is declared by one of the statements, or of a member of it.
+     * @return empty if none of the statements declares it
+     */
+    static Optional<SymbolReference<ResolvedTypeDeclaration>> solveLocalType(
+            List<Statement> statements, String name, TypeSolver typeSolver) {
+        int dot = name.indexOf('.');
+        String localName = dot == -1 ? name : name.substring(0, dot);
+        for (Statement statement : statements) {
+            TypeDeclaration<?> localType = null;
+            if (statement instanceof LocalClassDeclarationStmt) {
+                localType = ((LocalClassDeclarationStmt) statement).getClassDeclaration();
+            } else if (statement instanceof LocalRecordDeclarationStmt) {
+                localType = ((LocalRecordDeclarationStmt) statement).getRecordDeclaration();
+            }
+            if (localType != null && localType.getNameAsString().equals(localName)) {
+                return Optional.of(
+                        dot == -1
+                                ? SymbolReference.solved(
+                                        JavaParserFacade.get(typeSolver).getTypeDeclaration(localType))
+                                : JavaParserFactory.getContext(localType, typeSolver)
+                                        .solveType(name.substring(dot + 1)));
+            }
+        }
+        return Optional.empty();
     }
 
     /**
