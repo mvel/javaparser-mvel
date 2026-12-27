@@ -208,6 +208,28 @@ class GenericMethodsTest {
     }
 
     @Test
+    void functionalMethodInheritedFromAnotherInterface() {
+        assertTypeEveryTime(
+                "java.util.Map<C, java.util.Map<X, Y>>",
+                MethodCallExpr.class,
+                "class A<X, C, Y> { interface Function<F, T> extends java.util.function.Function<F, T> {}"
+                        + " static <K, W> Map<K, W> map(Set<K> keys, Function<? super K, W> f) { return null; }"
+                        + " Map<X, Y> column(C c) { return null; }"
+                        + " Object m(Set<C> keys) { return map(keys, this::column); } }");
+    }
+
+    @Test
+    void functionalMethodThatRedeclaresTheInheritedOne() {
+        assertTypeEveryTime(
+                "java.util.Map<C, java.util.Map<R, V>>",
+                MethodCallExpr.class,
+                "class A<R, C, V> { interface Function<F, T> extends java.util.function.Function<F, T> { T apply(F f); }"
+                        + " static <K, W> Map<K, W> map(Set<K> keys, Function<? super K, W> f) { return null; }"
+                        + " Map<R, V> column(C c) { return null; }"
+                        + " Object m(Set<C> keys) { return map(keys, this::column); } }");
+    }
+
+    @Test
     void anArgumentOfTypeVariableIsNotInferredFromObject() {
         assertProbes(
                 "import java.util.*; class A<E> { static <E> List<E> list(Object... o) { return null; }"

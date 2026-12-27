@@ -231,25 +231,42 @@ public class InferenceContext {
     }
 
     public ResolvedType resolve(ResolvedType type) {
+        return resolve(type, new HashSet<>());
+    }
+
+    /**
+     * @param visiting the inference variables that are being resolved, as they can depend on each other
+     */
+    private ResolvedType resolve(ResolvedType type, Set<ResolvedType> visiting) {
         if (type instanceof InferenceVariableType) {
             InferenceVariableType inferenceVariableType = (InferenceVariableType) type;
-            return inferenceVariableType.equivalentType();
+            if (!visiting.add(type)) {
+                // A type cannot contain itself: it is another type variable that has the same name
+                return inferenceVariableType.typeVariable();
+            }
+            ResolvedType equivalentType = inferenceVariableType.equivalentType();
+            // The type can contain other inference variables, e.g. the one of T is List<E>
+            if (equivalentType.isReferenceType() || equivalentType.isArray()) {
+                equivalentType = resolve(equivalentType, visiting);
+            }
+            visiting.remove(type);
+            return equivalentType;
         }
         if (type.isReferenceType()) {
-            return type.asReferenceType().transformTypeParameters(tp -> resolve(tp));
+            return type.asReferenceType().transformTypeParameters(tp -> resolve(tp, visiting));
         }
         if (type.isNull() || type.isPrimitive() || type.isVoid()) {
             return type;
         }
         if (type.isArray()) {
-            return new ResolvedArrayType(resolve(type.asArrayType().getComponentType()));
+            return new ResolvedArrayType(resolve(type.asArrayType().getComponentType(), visiting));
         }
         if (type.isWildcard()) {
             if (type.asWildcard().isExtends()) {
-                return ResolvedWildcard.extendsBound(resolve(type.asWildcard().getBoundedType()));
+                return ResolvedWildcard.extendsBound(resolve(type.asWildcard().getBoundedType(), visiting));
             }
             if (type.asWildcard().isSuper()) {
-                return ResolvedWildcard.superBound(resolve(type.asWildcard().getBoundedType()));
+                return ResolvedWildcard.superBound(resolve(type.asWildcard().getBoundedType(), visiting));
             }
             return type;
         }

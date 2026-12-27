@@ -12,6 +12,10 @@ The change is made of three commits, that can be reviewed one at a time. Each of
 
 The numbers below are about the three of them together.
 
+A later commit, "resolve the inference variables that a type contains", is **not** part of these numbers. Compared with
+"after", it makes about 340 more expressions of Guava right, and 12 instead of 71 depend on the order of the hash sets. But 4
+expressions are worse in all the runs, and 5 of `FilteredEntryMultimap` are wrong in some of them. They are still to be fixed.
+
 In short:
 
 - **Speed.** Resolving the type of every node of a method of 441 lines while visiting it is 8–9 times faster, and about 3.5
@@ -201,11 +205,10 @@ Each rule of the table of [what is discarded](#what-changes) was also broken on 
   AST. The patch has not been reviewed in full by another person.
 - **Changes that bypass the setters** are not noticed. Moving or replacing a node with the API of JavaParser is.
 - These bugs existed before, and remain:
-  - the type parameters are identified by name, and the result can depend on the order of the hash sets, as described above.
-    A correction that was tried made about 340 more expressions of Guava right, but four others wrong, so it is not included;
+  - the type parameters are identified by name, and the result can depend on the order of the hash sets, as described above;
   - a type parameter `T` is hidden by a member class of the enclosing type that is also called `T`. Before, a call that involves
     it was resolved correctly by chance about once in three times; now it is not resolved;
-  - the type variables that a lambda does not determine can remain as `InferenceVariable_1`;
+  - the type variables that a lambda does not determine can remain as `InferenceVariable_1`, although the later commit makes it rarer;
   - `call.setArgument(0, new EnclosedExpr(x))`, where `x` is the current argument, leaves `x` without a parent;
   - for `<T> T[] h(T... a)`, `h(new int[0])` is `Integer[]` instead of `int[][]`.
 

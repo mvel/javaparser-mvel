@@ -107,13 +107,17 @@ public class InferenceVariableType implements ResolvedType {
         return result;
     }
 
+    /**
+     * @return the type variable that this one stands for.
+     */
+    ResolvedType typeVariable() {
+        return correspondingTp == null ? new ReferenceTypeImpl(typeSolver.getSolvedJavaLangObject()) : new ResolvedTypeVariable(correspondingTp);
+    }
+
     public ResolvedType equivalentType() {
         Set<ResolvedType> concreteEquivalent = concreteEquivalentTypesAlsoIndirectly(new HashSet<>(), this);
         if (concreteEquivalent.isEmpty()) {
-            if (correspondingTp == null) {
-                return new ReferenceTypeImpl(typeSolver.getSolvedJavaLangObject());
-            }
-            return new ResolvedTypeVariable(correspondingTp);
+            return typeVariable();
         }
         if (concreteEquivalent.size() > 1) {
             Optional<ResolvedType> mostGeneral = mostGeneralType(concreteEquivalent);

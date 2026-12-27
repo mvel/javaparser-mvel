@@ -88,7 +88,9 @@ public final class FunctionalInterfaceLogic {
         // The same method can be declared by several interfaces. The functional method is the one whose signature is a
         // subsignature of all the other ones, and that is return-type-substitutable for them.
         // See https://docs.oracle.com/javase/specs/jls/se8/html/jls-9.html#jls-9.8
-        return methods.stream().filter(candidate -> methods.stream().allMatch(other -> other == candidate || canOverride(candidate, other))).findFirst();
+        // If the interface redeclares an inherited method, it is the one of the interface: the other one is overridden.
+        String qualifiedName = typeDeclaration.getQualifiedName();
+        return methods.stream().filter(candidate -> methods.stream().allMatch(other -> other == candidate || canOverride(candidate, other))).max(Comparator.comparing(method -> method.declaringType().getQualifiedName().equals(qualifiedName)));
     }
 
     private static boolean canOverride(MethodUsage method, MethodUsage other) {
