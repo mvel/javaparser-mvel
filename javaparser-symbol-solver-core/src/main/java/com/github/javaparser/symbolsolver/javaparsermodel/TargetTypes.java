@@ -35,9 +35,12 @@ import com.github.javaparser.ast.expr.Expression;
 import com.github.javaparser.ast.expr.LambdaExpr;
 import com.github.javaparser.ast.expr.MethodCallExpr;
 import com.github.javaparser.ast.expr.ObjectCreationExpr;
+import com.github.javaparser.ast.expr.SwitchExpr;
 import com.github.javaparser.ast.stmt.ExplicitConstructorInvocationStmt;
 import com.github.javaparser.ast.stmt.ExpressionStmt;
 import com.github.javaparser.ast.stmt.ReturnStmt;
+import com.github.javaparser.ast.stmt.SwitchEntry;
+import com.github.javaparser.ast.stmt.YieldStmt;
 import com.github.javaparser.resolution.MethodUsage;
 import com.github.javaparser.resolution.TypeSolver;
 import com.github.javaparser.resolution.declarations.ResolvedConstructorDeclaration;
@@ -109,6 +112,16 @@ public final class TargetTypes {
         }
         if (parent instanceof ReturnStmt) {
             return ofReturnedValue(parent, typeSolver);
+        }
+        // The values of a switch expression have the target type of the switch (JLS 15.28.1)
+        if (parent instanceof YieldStmt) {
+            return parent.findAncestor(SwitchExpr.class).flatMap(switchExpr -> of(switchExpr, typeSolver));
+        }
+        if (parent instanceof ExpressionStmt
+                && parent.getParentNode().orElse(null) instanceof SwitchEntry
+                && parent.getParentNode().get().getParentNode().orElse(null) instanceof SwitchExpr
+                && ((SwitchEntry) parent.getParentNode().get()).getType() == SwitchEntry.Type.EXPRESSION) {
+            return of((SwitchExpr) parent.getParentNode().get().getParentNode().get(), typeSolver);
         }
         if (parent instanceof ExpressionStmt && parent.getParentNode().orElse(null) instanceof LambdaExpr) {
             return ofReturnedValue(parent, typeSolver);

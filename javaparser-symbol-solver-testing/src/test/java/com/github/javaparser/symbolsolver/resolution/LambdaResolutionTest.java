@@ -24,6 +24,7 @@ package com.github.javaparser.symbolsolver.resolution;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import com.github.javaparser.ParserConfiguration;
 import com.github.javaparser.StaticJavaParser;
 import com.github.javaparser.ast.CompilationUnit;
 import com.github.javaparser.ast.body.MethodDeclaration;
@@ -642,5 +643,36 @@ class LambdaResolutionTest extends AbstractResolutionTest {
 
     private static ResolvedType withoutConstraint(ResolvedType type) {
         return type.isConstraint() ? type.asConstraintType().getBound() : type;
+    }
+
+    @Test
+    void aLambdaInASwitchExpressionHasTheTargetTypeOfTheSwitch() {
+        String source = "import java.util.function.*;\n"
+                + "class Prices {\n"
+                + "    Function<String, Integer> measure(int kind) {\n"
+                + "        UnaryOperator<String> trim = switch (kind) {\n"
+                + "            case 1 -> text -> text.trim();\n"
+                + "            case 2 -> { yield text -> text.strip(); }\n"
+                + "            default -> { if (kind > 5) { yield text -> text.toLowerCase(); } yield text -> text; }\n"
+                + "        };\n"
+                + "        return switch (kind) { case 1: yield text -> text.length(); default: yield (text) -> text.hashCode(); };\n"
+                + "    }\n"
+                + "}";
+        StaticJavaParser.setConfiguration(
+                new ParserConfiguration().setLanguageLevel(ParserConfiguration.LanguageLevel.JAVA_17));
+        try {
+            StaticJavaParser.getParserConfiguration()
+                    .setSymbolResolver(new JavaSymbolSolver(new ReflectionTypeSolver()));
+            CompilationUnit cu = StaticJavaParser.parse(source);
+            assertEquals(5, cu.findAll(MethodCallExpr.class).size());
+            for (MethodCallExpr call : cu.findAll(MethodCallExpr.class)) {
+                assertEquals(
+                        "java.lang.String",
+                        call.getScope().get().calculateResolvedType().describe(),
+                        call.toString());
+            }
+        } finally {
+            StaticJavaParser.setConfiguration(new ParserConfiguration());
+        }
     }
 }
