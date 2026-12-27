@@ -36,6 +36,7 @@ import com.github.javaparser.resolution.types.ResolvedType;
 import com.github.javaparser.symbolsolver.JavaSymbolSolver;
 import com.github.javaparser.symbolsolver.javaparsermodel.JavaParserFacade;
 import com.github.javaparser.symbolsolver.resolution.typesolvers.ReflectionTypeSolver;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 
@@ -554,5 +555,62 @@ class LambdaResolutionTest extends AbstractResolutionTest {
         assertEquals(
                 "java.lang.String.toLowerCase()",
                 assertDoesNotThrow(toLowerCaseCall::resolve).getQualifiedSignature());
+    }
+
+    /** The type that the lambda has to have is the one that the functional method of the outer lambda returns. */
+    @Test
+    void lambdaThatReturnsALambda() {
+        assertEquals(
+                "x: java.lang.Integer, y: java.lang.String",
+                parametersIn("Function<Integer, Function<String, Integer>> f = x -> y -> use(x, y);"));
+        assertEquals(
+                "x: java.lang.Integer, y: java.lang.String",
+                parametersIn("Function<Integer, Function<String, Integer>> f = x -> { return y -> use(x, y); };"));
+        assertEquals(
+                "a: java.lang.Integer, b: java.lang.String, c: java.lang.Long",
+                parametersIn(
+                        "Function<Integer, Function<String, Function<Long, Integer>>> f = a -> b -> c -> use(a, b, c);"));
+        assertEquals("y: java.lang.String", parametersIn("Supplier<Function<String, Integer>> f = () -> y -> use(y);"));
+        assertEquals(
+                "x: java.lang.Integer, y: java.lang.String",
+                parametersIn("Object f = (Function<Integer, Function<String, Integer>>) x -> y -> use(x, y);"));
+        assertEquals(
+                "x: java.lang.Integer, y: java.lang.String",
+                parametersIn("Function<Integer, ? extends Function<String, Integer>> f = x -> y -> use(x, y);"));
+    }
+
+    @Test
+    void lambdaThatReturnsALambdaAsAnArgument() {
+        assertEquals(
+                "k: java.lang.String, n: java.lang.Integer",
+                parametersIn(
+                        "Map<String, Function<Integer, Integer>> m = null; m.computeIfAbsent(\"a\", k -> n -> use(k, n));"));
+        assertEquals("x: java.lang.Integer, y: java.lang.String", parametersIn("curry(x -> y -> use(x, y));"));
+        assertEquals(
+                "x: java.lang.Integer, y: java.lang.String, x: java.lang.Long, y: java.lang.Double",
+                parametersIn("curryBoth(x -> y -> use(x, y), x -> y -> use(x, y));"));
+    }
+
+    /** The types of the names that are the arguments of use(). */
+    private static String parametersIn(String statements) {
+        String source = "import java.util.*;\nimport java.util.function.*;\n"
+                + "class Test {\n"
+                + "    int use(Object... values) { return 0; }\n"
+                + "    void curry(Function<Integer, Function<String, Integer>> f) {}\n"
+                + "    void curryBoth(Function<Integer, Function<String, Integer>> f,"
+                + "                   Function<Long, Function<Double, Integer>> g) {}\n"
+                + "    void test() { " + statements + " }\n"
+                + "}";
+        StaticJavaParser.getParserConfiguration().setSymbolResolver(new JavaSymbolSolver(new ReflectionTypeSolver()));
+        return StaticJavaParser.parse(source).findAll(MethodCallExpr.class).stream()
+                .filter(call -> call.getNameAsString().equals("use"))
+                .flatMap(call -> call.getArguments().stream())
+                .map(name -> name + ": "
+                        + withoutConstraint(name.calculateResolvedType()).describe())
+                .collect(Collectors.joining(", "));
+    }
+
+    private static ResolvedType withoutConstraint(ResolvedType type) {
+        return type.isConstraint() ? type.asConstraintType().getBound() : type;
     }
 }

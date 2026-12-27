@@ -33,6 +33,7 @@ import com.github.javaparser.ast.expr.ConditionalExpr;
 import com.github.javaparser.ast.expr.EnclosedExpr;
 import com.github.javaparser.ast.expr.Expression;
 import com.github.javaparser.ast.expr.LambdaExpr;
+import com.github.javaparser.ast.expr.MethodCallExpr;
 import com.github.javaparser.ast.expr.ObjectCreationExpr;
 import com.github.javaparser.ast.stmt.ExplicitConstructorInvocationStmt;
 import com.github.javaparser.ast.stmt.ExpressionStmt;
@@ -150,11 +151,47 @@ public final class TargetTypes {
                         JavaParserFacade.get(typeSolver).convertToUsage(((MethodDeclaration) node).getType()));
             }
             if (node instanceof LambdaExpr) {
-                return of((LambdaExpr) node, typeSolver)
-                        .flatMap(FunctionalInterfaceLogic::getFunctionalMethod)
-                        .map(MethodUsage::returnType);
+                return ofLambda((LambdaExpr) node, typeSolver).flatMap(TargetTypes::returnedByFunctionalMethod);
             }
         }
         return Optional.empty();
+    }
+
+    /** The target type of a lambda, also if it is an argument of a method call. */
+    private static Optional<ResolvedType> ofLambda(LambdaExpr lambda, TypeSolver typeSolver) {
+        Node argument = lambda;
+        Node parent = argument.getParentNode().orElse(null);
+        while (parent instanceof EnclosedExpr) {
+            argument = parent;
+            parent = argument.getParentNode().orElse(null);
+        }
+        if (!(parent instanceof MethodCallExpr)) {
+            return of(lambda, typeSolver);
+        }
+        NodeList<Expression> arguments = ((MethodCallExpr) parent).getArguments();
+        int position = 0;
+        while (position < arguments.size() && arguments.get(position) != argument) {
+            position++;
+        }
+        if (position == arguments.size()) {
+            return Optional.empty();
+        }
+        MethodUsage method = JavaParserFacade.get(typeSolver).solveMethodAsUsage((MethodCallExpr) parent);
+        ResolvedType type = MethodResolutionLogic.getMethodUsageExplicitAndVariadicParameterType(method, position);
+        return Optional.ofNullable(
+                type != null && type.isArray() ? type.asArrayType().getComponentType() : type);
+    }
+
+    /**
+     * What the functional method returns for the type arguments of the type, e.g. String for Supplier&lt;String&gt;. An
+     * argument with a wildcard stands for its bound (JLS 9.9).
+     */
+    private static Optional<ResolvedType> returnedByFunctionalMethod(ResolvedType functionalInterface) {
+        return FunctionalInterfaceLogic.getFunctionalMethod(functionalInterface)
+                .map(MethodUsage::returnType)
+                .map(type -> functionalInterface.asReferenceType().useThisTypeParametersOnTheGivenType(type))
+                .map(type -> type.isWildcard() && type.asWildcard().isBounded()
+                        ? type.asWildcard().getBoundedType()
+                        : type);
     }
 }
