@@ -462,6 +462,12 @@ public class JavaParserRecordDeclaration extends AbstractTypeDeclaration
                 candidateAncestor.getTypeDeclaration();
         if (resolvedReferenceTypeDeclaration.isPresent()) {
             ResolvedTypeDeclaration rtd = resolvedReferenceTypeDeclaration.get().asType();
+            // a local class can extend one that is declared before it: not itself, which would never end
+            if (rtd.toAst()
+                    .filter(node -> JavaParserClassDeclaration.isDeclaredFrom(wrappedNode, node))
+                    .isPresent()) {
+                return false;
+            }
             // do not consider an inner or nested class as an ancestor
             return !rtd.hasInternalType(ownQualifiedName);
         }

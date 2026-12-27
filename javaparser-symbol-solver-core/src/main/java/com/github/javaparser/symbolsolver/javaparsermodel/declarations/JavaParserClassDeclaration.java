@@ -24,6 +24,8 @@ package com.github.javaparser.symbolsolver.javaparsermodel.declarations;
 import com.github.javaparser.ast.AccessSpecifier;
 import com.github.javaparser.ast.Node;
 import com.github.javaparser.ast.body.ClassOrInterfaceDeclaration;
+import com.github.javaparser.ast.nodeTypes.NodeWithStatements;
+import com.github.javaparser.ast.stmt.Statement;
 import com.github.javaparser.ast.type.ClassOrInterfaceType;
 import com.github.javaparser.resolution.Context;
 import com.github.javaparser.resolution.MethodUsage;
@@ -391,11 +393,38 @@ public class JavaParserClassDeclaration extends AbstractClassDeclaration
         return ancestors;
     }
 
+    /** Whether a type is this one, or a local one that comes after it in the same block. */
+    static boolean isDeclaredFrom(Node type, Node other) {
+        if (type == other) {
+            return true;
+        }
+        Node statement = type.getParentNode().orElse(null);
+        Node otherStatement = other.getParentNode().orElse(null);
+        if (!(statement instanceof Statement) || !(otherStatement instanceof Statement)) {
+            return false;
+        }
+        Node block = statement.getParentNode().orElse(null);
+        if (!(block instanceof NodeWithStatements)
+                || block != otherStatement.getParentNode().orElse(null)) {
+            return false;
+        }
+        for (Statement s : ((NodeWithStatements<?>) block).getStatements()) {
+            if (s == statement || s == otherStatement) {
+                return s == statement;
+            }
+        }
+        return false;
+    }
+
     private boolean isAncestor(ResolvedReferenceType candidateAncestor, String ownQualifiedName) {
         Optional<ResolvedReferenceTypeDeclaration> resolvedReferenceTypeDeclaration =
                 candidateAncestor.getTypeDeclaration();
         if (resolvedReferenceTypeDeclaration.isPresent()) {
             ResolvedTypeDeclaration rtd = resolvedReferenceTypeDeclaration.get().asType();
+            // a local class can extend one that is declared before it: not itself, which would never end
+            if (rtd.toAst().filter(node -> isDeclaredFrom(wrappedNode, node)).isPresent()) {
+                return false;
+            }
             // do not consider an inner or nested class as an ancestor
             return !rtd.hasInternalType(ownQualifiedName);
         }
