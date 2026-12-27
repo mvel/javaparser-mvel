@@ -12,9 +12,8 @@ The change is made of three commits, that can be reviewed one at a time. Each of
 
 The numbers below are about the three of them together.
 
-A later commit, "resolve the inference variables that a type contains", is **not** part of these numbers. Compared with
-"after", it makes about 340 more expressions of Guava right, and 12 instead of 71 depend on the order of the hash sets. But 4
-expressions are worse in all the runs, and 5 of `FilteredEntryMultimap` are wrong in some of them. They are still to be fixed.
+The commits that follow correct the inference of generic types, that the comparison below showed to be wrong at times. They
+have [their own numbers](#the-corrections-that-followed), and are **not** part of the other ones.
 
 In short:
 
@@ -26,7 +25,7 @@ In short:
   times), and each edit of the AST (up to 1.6 times, that is about 0.04 µs).
 - **Regressions.** The 5,529 existing tests give the same result, and none of them was modified. Out of 357,314
   expressions of three projects, 2,477 are better and none is worse in all the runs. One that was sometimes right
-  [no longer is](#the-types-of-real-code-with-javac-as-the-judge).
+  no longer was; [a later commit](#the-corrections-that-followed) makes it always right.
 - **Size.** 55 files of the main code change (+3,436/−863). About half of it is one new class, `ResolvedTypesCache`.
 
 ## What changes
@@ -173,7 +172,7 @@ have a type, although not always the right one.
 **Why some types are not the same in all the runs.** Both versions iterate over hash sets whose order depends on the identity
 hash codes, and replace the type variables one at a time, by name. When a method that has type parameters `<I, O>` is called
 with arguments of types `O` and `R`, replacing `I` with `O` and then `O` with `R` gives `<R, R>`; the other order gives the
-right `<O, R>`. This existed before and is not corrected here, because it is a separate change. In consequence a
+right `<O, R>`. This existed before, and is corrected by [a later commit](#the-corrections-that-followed). In consequence a
 small difference between two runs does not prove anything. For the 7 expressions of Guava, resolving each of them 300 times
 from scratch gives:
 
@@ -189,28 +188,66 @@ from scratch gives:
 
 The first six are the same as before. The last one is a real, although small, regression: it was right about once in nine
 times, and now it never is, as some of the type arguments are always wrong. Its cause is that the class and the method that is
-called both have a type parameter `V`, and the inference identifies them by name.
+called both have a type parameter `V`, and the inference identified them by name.
+
+### The corrections that followed
+
+- Type parameters are told apart by their declaration instead of by their name, and are replaced simultaneously. The inference
+  of the methods, of the diamonds and of the method references is now the same code.
+- The ancestors of local and anonymous classes and of enums are found.
+- A local class is only visible in the block that declares it.
+
+The same comparison with `9f5b5a9` ("before"), for the last of these commits ("now"):
+
+| | JavaParser | | commons-lang3 3.17.0 | | Guava 33.6.0 | |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| | before | now | before | now | before | now |
+| Same type as javac | 128,703 | 129,999 | 51,191 | 52,165 | 107,908 | 109,951 |
+| A wildcard on the right type | 1,439 | 1,603 | 68 | 76 | 140 | 193 |
+| Other type arguments | 5,152 | 4,766 | 1,225 | 1,127 | 6,638 | 5,260 |
+| Other type | 221 | 221 | 165 | 59 | 1,043 | 756 |
+| Not resolved | 1,186 | 112 | 832 | 54 | 581 | 150 |
+| *Not the same in all the runs* | 152 | 0 | 207 | 0 | 74 | 0 |
+| **Better than before** | | 1,759 | | 1,017 | | 2,299 |
+| **Worse in all the runs** | | **0** | | **0** | | **5** |
+
+Four of the 5 expressions of Guava are only written in another way: what is read from an `Entry<K, ? extends Collection<V>>` is
+now a `Collection<V>`, that is what it can be used as, instead of `? extends Collection<V>`. The other one is a regression:
+`Maps.valuePredicateOnEntries(equalTo(obj))` in `StandardTable:656` has `Object` instead of `V` among its type arguments. The
+right one follows from the type that the result is assigned to, which the solver does not consider.
+
+The types that five existing tests expect are changed: a diamond has its type arguments (3 tests), a `Consumer<? super T>` is
+now a `Consumer<? super Integer>`, and an expression of type `? extends Node` is a `Node`.
+
+**MVEL.** Its 5,085 tests of the core and the ones of the other modules pass with this version, compiling with javac and
+straight to bytecode, together with a small change of MVEL: two workarounds for ambiguous calls are not needed anymore, and
+three of the programs of its tests are now compiled or coerced, as similar programs already were.
+
+**Speed.** Every scenario of the benchmark was run with the three versions (`MILLIS=3000 ROUNDS=2`). "Now" takes as long as "after", within the
+noise of the measure, or less: the visit of the method of 441 lines goes from 308 ms before, to 44 ms after, to 22 ms now. The
+machine was slower than for the tables above, so that only the numbers of the same run can be compared.
 
 ### Edits compared with a fresh resolution
 
 `IncrementalResolutionTest` and `DeclarationChangesTest` change an AST at random, resolve some types between the changes, and
 compare all of them with the ones of the same code parsed again. The build runs 100 random sequences of each. Another 600 and
-400 were run on this version, and all of them were successful.
+400 were run on "after", and all of them were successful.
+
+Later, 2 of 3,400 other sequences of `IncrementalResolutionTest` were not. In one of them a class was visible outside of the
+block that declares it, which was wrong also without a cache. In the other one a `var` was used in its own initializer, which is
+not valid Java. Both are corrected, and 3,600 new sequences were successful.
 
 Each rule of the table of [what is discarded](#what-changes) was also broken on purpose, to check that at least one test fails.
 
 ## Known limits
 
-- **Not tested:** MVEL itself (only visitors that imitate what it does), other JDKs than 21, and concurrent use of the same
-  AST. The patch has not been reviewed in full by another person.
+- **Not tested:** concurrent use of the same AST, and the speed with other JDKs than 21. The patch
+  has not been reviewed in full by another person.
 - **Changes that bypass the setters** are not noticed. Moving or replacing a node with the API of JavaParser is.
 - These bugs existed before, and remain:
-  - the type parameters are identified by name, and the result can depend on the order of the hash sets, as described above;
-  - a type parameter `T` is hidden by a member class of the enclosing type that is also called `T`. Before, a call that involves
-    it was resolved correctly by chance about once in three times; now it is not resolved;
-  - the type variables that a lambda does not determine can remain as `InferenceVariable_1`, although the later commit makes it rarer;
-  - `call.setArgument(0, new EnclosedExpr(x))`, where `x` is the current argument, leaves `x` without a parent;
-  - for `<T> T[] h(T... a)`, `h(new int[0])` is `Integer[]` instead of `int[][]`.
+  - the type that the result of a call is assigned to is not considered, as in `StandardTable:656` above;
+  - a type parameter that only the body of a lambda determines can remain unknown, e.g. in `f(x -> 1)`;
+  - `call.setArgument(0, new EnclosedExpr(x))`, where `x` is the current argument, leaves `x` without a parent.
 
 ## How to reproduce
 
