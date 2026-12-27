@@ -183,6 +183,25 @@ class InvocationsTest {
     }
 
     @Test
+    void aLocalClassIsInScopeOnlyInItsBlock() {
+        assertProbes(
+                "class A { static class L { long f() { return 0; } }"
+                        + " void m(int i) { { class L { int f() { return 0; } } probe(new L().f()); }"
+                        + " { class L { String f() { return null; } class M { char f() { return 0; } } } probe(new L().f()); L.M n = null; probe(n.f()); }"
+                        + " Runnable r = () -> { class L { byte f() { return 0; } } probe(new L().f()); };"
+                        + " switch (i) { case 1: class L { short f() { return 0; } } case 2: probe(new L().f()); }"
+                        + " probe(new L().f()); }"
+                        + " { class L { float f() { return 0; } } probe(new L().f()); } }",
+                "int",
+                "java.lang.String",
+                "char",
+                "byte",
+                "short",
+                "long",
+                "float");
+    }
+
+    @Test
     void aLocalClassAsArgument() {
         assertProbes(
                 "import java.util.*; import java.util.function.*; class A { <R> void m(Spliterator.OfInt from) {"
