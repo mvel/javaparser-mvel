@@ -26,7 +26,8 @@ import com.github.javaparser.resolution.UnsolvedSymbolException;
 import com.github.javaparser.resolution.cache.Cache;
 import com.github.javaparser.resolution.declarations.ResolvedReferenceTypeDeclaration;
 import com.github.javaparser.resolution.model.SymbolReference;
-import com.github.javaparser.symbolsolver.cache.InMemoryCache;
+import com.github.javaparser.symbolsolver.cache.GuavaCache;
+import com.google.common.cache.CacheBuilder;
 import java.util.*;
 import java.util.function.Predicate;
 
@@ -71,7 +72,11 @@ public class CombinedTypeSolver implements TypeSolver {
 
     /** @see #exceptionHandler */
     public CombinedTypeSolver(Predicate<Exception> exceptionHandler, Iterable<TypeSolver> elements) {
-        this(exceptionHandler, elements, InMemoryCache.create());
+        // InMemoryCache is not suitable: it references its keys weakly, and nothing else references the names
+        this(
+                exceptionHandler,
+                elements,
+                GuavaCache.create(CacheBuilder.newBuilder().softValues().build()));
     }
 
     /**

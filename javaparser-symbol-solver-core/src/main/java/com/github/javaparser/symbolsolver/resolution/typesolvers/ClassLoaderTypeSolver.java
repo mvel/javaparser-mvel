@@ -27,6 +27,7 @@ import com.github.javaparser.resolution.model.SymbolReference;
 import com.github.javaparser.symbolsolver.reflectionmodel.ReflectionFactory;
 import com.github.javaparser.symbolsolver.utils.ModuleLayerHelper;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * This TypeSolver wraps a ClassLoader. It can solve all types that the given ClassLoader can load.
@@ -40,6 +41,19 @@ public class ClassLoaderTypeSolver implements TypeSolver {
     private TypeSolver parent;
     private ClassLoader classLoader;
     private HashMap<String, Set<String>> modulePackages;
+
+    /*
+     * The names in the packages java.* that do not correspond to any class. They are the same for all the class loaders,
+     * and they never change, because only the JDK can define classes in such packages. They are looked up very often,
+     * since each simple name could be the name of a class of java.lang, and a failure is expensive.
+     */
+    private static final Set<String> MISSING_JDK_CLASSES = ConcurrentHashMap.newKeySet();
+    private static final int MAX_MISSING_JDK_CLASSES = 10_000;
+
+    // The names that were not found are not cached: a class loader can define more classes later
+    private final Map<String, ResolvedReferenceTypeDeclaration> foundTypes = new ConcurrentHashMap<>();
+    // The declarations reference the root
+    private volatile TypeSolver rootOfFoundTypes;
 
     public ClassLoaderTypeSolver(ClassLoader classLoader) {
         this.classLoader = classLoader;
@@ -110,6 +124,54 @@ public class ClassLoaderTypeSolver implements TypeSolver {
 
     @Override
     public SymbolReference<ResolvedReferenceTypeDeclaration> tryToSolveType(String name) {
+        TypeSolver root = getRoot();
+        if (root != rootOfFoundTypes) {
+            foundTypes.clear();
+            rootOfFoundTypes = root;
+        }
+        ResolvedReferenceTypeDeclaration foundType = foundTypes.get(name);
+        if (foundType != null) {
+            return SymbolReference.solved(foundType);
+        }
+        if (MISSING_JDK_CLASSES.contains(name)) {
+            return SymbolReference.unsolved();
+        }
+        SymbolReference<ResolvedReferenceTypeDeclaration> result = tryToSolveUncachedType(name);
+        if (result.isSolved()) {
+            foundTypes.put(name, result.getCorrespondingDeclaration());
+        } else if (name.startsWith("java.") && filterName(name) && isMissingInJdk(name)) {
+            if (MISSING_JDK_CLASSES.size() >= MAX_MISSING_JDK_CLASSES) {
+                MISSING_JDK_CLASSES.clear();
+            }
+            MISSING_JDK_CLASSES.add(name);
+        }
+        return result;
+    }
+
+    /**
+     * This class loader may not see the whole JDK, e.g. if its parent is the bootstrap class loader.
+     */
+    private static boolean isMissingInJdk(String name) {
+        ClassLoader jdk = ClassLoader.getPlatformClassLoader();
+        // The name of a nested class can be qualified by dots
+        StringBuilder className = new StringBuilder(name);
+        while (true) {
+            try {
+                Class.forName(className.toString(), false, jdk);
+                return false;
+            } catch (ClassNotFoundException e) {
+                int lastDot = className.lastIndexOf(".");
+                if (lastDot == -1) {
+                    return true;
+                }
+                className.setCharAt(lastDot, '$');
+            } catch (LinkageError e) {
+                return false;
+            }
+        }
+    }
+
+    private SymbolReference<ResolvedReferenceTypeDeclaration> tryToSolveUncachedType(String name) {
         if (filterName(name)) {
             try {
                 // Some implementations could return null when the class was loaded through the bootstrap classloader
