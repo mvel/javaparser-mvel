@@ -36,10 +36,8 @@ import com.github.javaparser.resolution.declarations.ResolvedMethodDeclaration;
 import com.github.javaparser.resolution.declarations.ResolvedReferenceTypeDeclaration;
 import com.github.javaparser.resolution.declarations.ResolvedTypeParameterDeclaration;
 import com.github.javaparser.resolution.logic.FunctionalInterfaceLogic;
-import com.github.javaparser.resolution.logic.InferenceContext;
 import com.github.javaparser.resolution.logic.MethodResolutionLogic;
 import com.github.javaparser.resolution.model.SymbolReference;
-import com.github.javaparser.resolution.model.typesystem.ReferenceTypeImpl;
 import com.github.javaparser.resolution.types.ResolvedLambdaConstraintType;
 import com.github.javaparser.resolution.types.ResolvedType;
 import com.github.javaparser.symbolsolver.javaparsermodel.JavaParserFacade;
@@ -202,22 +200,14 @@ public class MethodReferenceExprContext extends ExpressionContext<MethodReferenc
 
     private List<ResolvedType> resolveLambdaTypes(ResolvedType lambdaType) {
         // Get the functional method in order for us to resolve it's type arguments properly
-        Optional<MethodUsage> functionalMethodOpt = FunctionalInterfaceLogic.getFunctionalMethod(lambdaType);
+        Optional<MethodUsage> functionalMethodOpt =
+                FunctionalInterfaceLogic.getParametrizedFunctionalMethod(lambdaType);
         if (functionalMethodOpt.isPresent()) {
             MethodUsage functionalMethod = functionalMethodOpt.get();
 
             List<ResolvedType> resolvedTypes = new ArrayList<>();
 
-            for (ResolvedType type : functionalMethod.getParamTypes()) {
-                InferenceContext inferenceContext = new InferenceContext(typeSolver);
-
-                // Resolve each type variable of the lambda, and use this later to infer the type of each
-                // implicit parameter
-                inferenceContext.addPair(new ReferenceTypeImpl(functionalMethod.declaringType()), lambdaType);
-
-                // Now resolve the argument type using the inference context
-                ResolvedType argType = inferenceContext.resolve(inferenceContext.addSingle(type));
-
+            for (ResolvedType argType : functionalMethod.getParamTypes()) {
                 ResolvedLambdaConstraintType conType;
                 if (argType.isWildcard()) {
                     conType = ResolvedLambdaConstraintType.bound(

@@ -25,8 +25,10 @@ import com.github.javaparser.resolution.declarations.ResolvedReferenceTypeDeclar
 import com.github.javaparser.resolution.declarations.ResolvedTypeParameterDeclaration;
 import com.github.javaparser.resolution.types.ResolvedType;
 import com.github.javaparser.resolution.types.parametrization.ResolvedTypeParametersMap;
+import com.github.javaparser.resolution.types.parametrization.TypeParameterSubstitution;
 import com.github.javaparser.resolution.types.parametrization.ResolvedTypeParametrized;
 import java.util.*;
+import java.util.stream.Collectors;
 
 /**
  * This is basically a MethodDeclaration with some TypeParameters defined.
@@ -161,6 +163,19 @@ public class MethodUsage implements ResolvedTypeParametrized {
         ResolvedType newReturnType = oldReturnType.replaceTypeVariables(typeParameter, type, inferredTypes);
         res = res.replaceReturnType(newReturnType);
         return res;
+    }
+
+    /**
+     * Replace several type parameters at the same time.
+     */
+    public MethodUsage replaceTypeParameters(TypeParameterSubstitution substitution) {
+        ResolvedTypeParametersMap.Builder typeParameters = typeParametersMap.toBuilder();
+        substitution.getValues().forEach(value -> typeParameters.setValue(value.a, value.b));
+        return new MethodUsage(declaration, replaceAll(paramTypes, substitution), substitution.apply(returnType), replaceAll(exceptionTypes, substitution), typeParameters.build());
+    }
+
+    private static List<ResolvedType> replaceAll(List<ResolvedType> types, TypeParameterSubstitution substitution) {
+        return types.stream().map(substitution::apply).collect(Collectors.toList());
     }
 
     @Override

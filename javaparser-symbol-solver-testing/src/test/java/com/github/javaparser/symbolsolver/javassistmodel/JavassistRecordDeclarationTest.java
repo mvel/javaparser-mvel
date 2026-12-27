@@ -353,7 +353,8 @@ class JavassistRecordDeclarationTest extends AbstractTypeDeclarationTest {
         assertEquals("GenericBox", constructorInvocation.getType().getNameAsString());
         assertEquals("box.GenericBox", constructorInvocation.getType().resolve().describe());
         assertEquals(
-                "box.GenericBox", constructorInvocation.calculateResolvedType().describe());
+                "box.GenericBox<java.lang.Integer>",
+                constructorInvocation.calculateResolvedType().describe());
 
         MethodCallExpr valueCall =
                 Navigator.findMethodCall(cu.getResult().get(), "value").get();

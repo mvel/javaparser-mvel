@@ -72,7 +72,7 @@
   Line 333) childNodes.iterator() ==> java.util.Iterator<? extends com.github.javaparser.ast.Node>
   Line 334) it.hasNext() ==> boolean
   Line 335) Node current = it.next() ==> com.github.javaparser.ast.Node
-  Line 335) it.next() ==> ? extends com.github.javaparser.ast.Node
+  Line 335) it.next() ==> com.github.javaparser.ast.Node
   Line 336) current.setParentNode(this) ==> void
   Line 342) childNode != null ==> boolean
   Line 343) childNode.setParentNode(this) ==> void

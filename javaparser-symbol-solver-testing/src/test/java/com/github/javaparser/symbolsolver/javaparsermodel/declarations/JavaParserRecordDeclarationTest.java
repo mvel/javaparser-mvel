@@ -604,6 +604,8 @@ public class JavaParserRecordDeclarationTest {
 
         assertEquals("GenericBox", constructorInvocation.getType().getNameAsString());
         assertEquals("GenericBox", constructorInvocation.getType().resolve().describe());
-        assertEquals("GenericBox", constructorInvocation.calculateResolvedType().describe());
+        assertEquals(
+                "GenericBox<java.lang.Integer>",
+                constructorInvocation.calculateResolvedType().describe());
     }
 }

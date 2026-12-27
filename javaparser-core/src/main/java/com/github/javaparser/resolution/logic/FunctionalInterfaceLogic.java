@@ -22,7 +22,9 @@ package com.github.javaparser.resolution.logic;
 
 import com.github.javaparser.resolution.MethodUsage;
 import com.github.javaparser.resolution.declarations.ResolvedReferenceTypeDeclaration;
+import com.github.javaparser.resolution.types.ResolvedReferenceType;
 import com.github.javaparser.resolution.types.ResolvedType;
+import com.github.javaparser.resolution.types.parametrization.TypeParameterSubstitution;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.lang.reflect.Parameter;
@@ -91,6 +93,20 @@ public final class FunctionalInterfaceLogic {
         // If the interface redeclares an inherited method, it is the one of the interface: the other one is overridden.
         String qualifiedName = typeDeclaration.getQualifiedName();
         return methods.stream().filter(candidate -> methods.stream().allMatch(other -> other == candidate || canOverride(candidate, other))).max(Comparator.comparing(method -> method.declaringType().getQualifiedName().equals(qualifiedName)));
+    }
+
+    /**
+     * Get the functional method defined by the type, if any, with the types that it has for the type arguments of the
+     * type: the one of {@code Function<String, Integer>} takes a String and returns an Integer.
+     */
+    public static Optional<MethodUsage> getParametrizedFunctionalMethod(ResolvedType type) {
+        return getFunctionalMethod(type).map(method -> {
+            // The method can be inherited: BinaryOperator<T> has the one of BiFunction<T, T, T>
+            String declaringType = method.declaringType().getQualifiedName();
+            ResolvedReferenceType referenceType = type.asReferenceType();
+            ResolvedReferenceType methodType = referenceType.getQualifiedName().equals(declaringType) ? referenceType : referenceType.getAllAncestors().stream().filter(ancestor -> ancestor.getQualifiedName().equals(declaringType)).findFirst().orElse(referenceType);
+            return methodType.isRawType() ? method : method.replaceTypeParameters(TypeParameterSubstitution.of(methodType.getTypeParametersMap()));
+        });
     }
 
     private static boolean canOverride(MethodUsage method, MethodUsage other) {

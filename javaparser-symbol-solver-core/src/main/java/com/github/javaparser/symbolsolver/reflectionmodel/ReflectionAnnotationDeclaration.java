@@ -33,6 +33,7 @@ import com.github.javaparser.resolution.types.ResolvedReferenceType;
 import com.github.javaparser.resolution.types.ResolvedType;
 import com.github.javaparser.symbolsolver.core.resolution.MethodUsageResolutionCapability;
 import com.github.javaparser.symbolsolver.logic.AbstractTypeDeclaration;
+import com.github.javaparser.symbolsolver.resolution.typeinference.MethodInference;
 import java.lang.annotation.Inherited;
 import java.util.*;
 import java.util.stream.Collectors;
@@ -198,7 +199,7 @@ public class ReflectionAnnotationDeclaration extends AbstractTypeDeclaration
                 name, parameterTypes, typeSolver, invokationContext, typeParameterValues, this, clazz);
         if (res.isPresent()) {
             // We have to replace method type typeParametersValues here
-            InferenceContext inferenceContext = new InferenceContext(typeSolver);
+            InferenceContext inferenceContext = MethodInference.of(res.get().getDeclaration(), typeSolver);
             MethodUsage methodUsage = res.get();
             int i = 0;
             List<ResolvedType> parameters = new LinkedList<>();

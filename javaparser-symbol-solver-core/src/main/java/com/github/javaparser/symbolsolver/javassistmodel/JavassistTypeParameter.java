@@ -30,7 +30,6 @@ import com.github.javaparser.resolution.model.typesystem.ReferenceTypeImpl;
 import com.github.javaparser.resolution.types.ResolvedReferenceType;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
 import java.util.Optional;
 import javassist.bytecode.SignatureAttribute;
 
@@ -53,23 +52,12 @@ public class JavassistTypeParameter implements ResolvedTypeParameterDeclaration 
     @Override
     public boolean equals(Object o) {
         if (this == o) return true;
-        if (!(o instanceof ResolvedTypeParameterDeclaration)) return false;
-
-        ResolvedTypeParameterDeclaration that = (ResolvedTypeParameterDeclaration) o;
-
-        if (!getQualifiedName().equals(that.getQualifiedName())) {
-            return false;
-        }
-        if (declaredOnType() == that.declaredOnType()) {
-            return true;
-        }
-        // TODO check bounds
-        return declaredOnMethod() == that.declaredOnMethod();
+        return o instanceof ResolvedTypeParameterDeclaration && isSameAs((ResolvedTypeParameterDeclaration) o);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(getQualifiedName(), declaredOnType(), declaredOnMethod());
+        return getName().hashCode();
     }
 
     @Override
@@ -95,7 +83,11 @@ public class JavassistTypeParameter implements ResolvedTypeParameterDeclaration 
 
     @Override
     public String getContainerId() {
-        return getContainerQualifiedName();
+        if (this.container instanceof ResolvedReferenceTypeDeclaration) {
+            return ((ResolvedReferenceTypeDeclaration) this.container).getId();
+        }
+        // The overloads of a method have the same qualified name
+        return ((ResolvedMethodLikeDeclaration) this.container).getQualifiedSignature();
     }
 
     @Override

@@ -23,43 +23,101 @@ package com.github.javaparser.resolution.logic;
 import com.github.javaparser.resolution.TypeSolver;
 import com.github.javaparser.resolution.declarations.ResolvedTypeParameterDeclaration;
 import com.github.javaparser.resolution.model.typesystem.ReferenceTypeImpl;
-import com.github.javaparser.resolution.types.ResolvedReferenceType;
 import com.github.javaparser.resolution.types.ResolvedType;
 import com.github.javaparser.resolution.types.ResolvedTypeVariable;
-import com.github.javaparser.resolution.types.ResolvedWildcard;
-import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.EnumMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
- * An element using during type inference.
+ * An element using during type inference: a type parameter whose type is not known, and what is known about that type.
  *
  * @author Federico Tomassetti
  */
 public class InferenceVariableType implements ResolvedType {
+
+    /**
+     * How the type to infer is related to another one.
+     */
+    enum BoundKind {
+        /**
+         * It is that type, e.g. T when a List&lt;String&gt; is passed to a List&lt;T&gt;.
+         */
+        EQUAL,
+        /**
+         * It is a supertype, e.g. T when a String is passed to a T, or a List&lt;String&gt; to a List&lt;? extends T&gt;.
+         */
+        LOWER,
+        /**
+         * It is a subtype, e.g. T when a Comparator&lt;Object&gt; is passed to a Comparator&lt;? super T&gt;.
+         */
+        UPPER;
+
+        /**
+         * How the other type is related to this one.
+         */
+        BoundKind reversed() {
+            return this == EQUAL ? EQUAL : this == LOWER ? UPPER : LOWER;
+        }
+    }
+
+    private final int id;
+
+    private final TypeSolver typeSolver;
+
+    private final Function<Set<ResolvedType>, ResolvedType> leastUpperBound;
+
+    private ResolvedTypeParameterDeclaration correspondingTp;
+
+    /**
+     * They are in the order of the arguments, so that the result is always the same.
+     */
+    private final Map<BoundKind, Set<ResolvedType>> bounds = new EnumMap<>(BoundKind.class);
+
+    public InferenceVariableType(int id, TypeSolver typeSolver) {
+        this(id, typeSolver, null);
+    }
+
+    InferenceVariableType(int id, TypeSolver typeSolver, Function<Set<ResolvedType>, ResolvedType> leastUpperBound) {
+        this.id = id;
+        this.typeSolver = typeSolver;
+        this.leastUpperBound = leastUpperBound;
+        for (BoundKind kind : BoundKind.values()) {
+            bounds.put(kind, new LinkedHashSet<>());
+        }
+    }
 
     @Override
     public String toString() {
         return "InferenceVariableType{" + "id=" + id + '}';
     }
 
-    private int id;
-
-    private ResolvedTypeParameterDeclaration correspondingTp;
-
     public void setCorrespondingTp(ResolvedTypeParameterDeclaration correspondingTp) {
         this.correspondingTp = correspondingTp;
     }
 
-    private Set<ResolvedType> equivalentTypes = new HashSet<>();
-
-    private TypeSolver typeSolver;
+    ResolvedTypeParameterDeclaration getCorrespondingTp() {
+        return correspondingTp;
+    }
 
     public void registerEquivalentType(ResolvedType type) {
-        this.equivalentTypes.add(type);
+        addBound(BoundKind.EQUAL, type);
+    }
+
+    void addBound(BoundKind kind, ResolvedType type) {
+        bounds.get(kind).add(type);
+    }
+
+    boolean hasBounds() {
+        return bounds.values().stream().anyMatch(types -> !types.isEmpty());
     }
 
     @Override
@@ -77,13 +135,6 @@ public class InferenceVariableType implements ResolvedType {
         return id;
     }
 
-    private Set<ResolvedType> superTypes = new HashSet<>();
-
-    public InferenceVariableType(int id, TypeSolver typeSolver) {
-        this.id = id;
-        this.typeSolver = typeSolver;
-    }
-
     @Override
     public String describe() {
         return "InferenceVariable_" + id;
@@ -94,92 +145,99 @@ public class InferenceVariableType implements ResolvedType {
         throw new UnsupportedOperationException();
     }
 
-    private Set<ResolvedType> concreteEquivalentTypesAlsoIndirectly(Set<InferenceVariableType> considered, InferenceVariableType inferenceVariableType) {
-        considered.add(inferenceVariableType);
-        Set<ResolvedType> result = new HashSet<>();
-        result.addAll(inferenceVariableType.equivalentTypes.stream().filter(t -> !t.isTypeVariable() && !(t instanceof InferenceVariableType)).collect(Collectors.toSet()));
-        inferenceVariableType.equivalentTypes.stream().filter(t -> t instanceof InferenceVariableType).forEach(t -> {
-            InferenceVariableType ivt = (InferenceVariableType) t;
-            if (!considered.contains(ivt)) {
-                result.addAll(concreteEquivalentTypesAlsoIndirectly(considered, ivt));
-            }
-        });
-        return result;
-    }
-
     /**
      * @return the type variable that this one stands for.
      */
-    ResolvedType typeVariable() {
+    private ResolvedType typeVariable() {
         return correspondingTp == null ? new ReferenceTypeImpl(typeSolver.getSolvedJavaLangObject()) : new ResolvedTypeVariable(correspondingTp);
     }
 
+    /**
+     * @return the type that has been inferred, or the type variable if nothing is known about it
+     */
     public ResolvedType equivalentType() {
-        Set<ResolvedType> concreteEquivalent = concreteEquivalentTypesAlsoIndirectly(new HashSet<>(), this);
-        if (concreteEquivalent.isEmpty()) {
-            return typeVariable();
+        return equivalentType(new HashSet<>());
+    }
+
+    /**
+     * @param visiting the inference variables that are being resolved, as they can depend on each other
+     */
+    ResolvedType equivalentType(Set<InferenceVariableType> visiting) {
+        Set<InferenceVariableType> added = new LinkedHashSet<>();
+        addEqualVariables(added, visiting);
+        visiting.addAll(added);
+        Map<BoundKind, Set<ResolvedType>> resolvedBounds = new EnumMap<>(BoundKind.class);
+        for (BoundKind kind : BoundKind.values()) {
+            Set<ResolvedType> resolvedTypes = new LinkedHashSet<>();
+            for (ResolvedType type : added.stream().flatMap(variable -> variable.bounds.get(kind).stream()).collect(Collectors.toCollection(LinkedHashSet::new))) {
+                if (visiting.contains(type)) {
+                    continue;
+                }
+                ResolvedType resolvedType = InferenceContext.resolve(type, visiting);
+                boolean isUnknown = type instanceof InferenceVariableType && ((InferenceVariableType) type).typeVariable().equals(resolvedType);
+                if (!isUnknown) {
+                    resolvedTypes.add(resolvedType);
+                }
+            }
+            resolvedBounds.put(kind, resolvedTypes);
         }
-        if (concreteEquivalent.size() > 1) {
-            Optional<ResolvedType> mostGeneral = mostGeneralType(concreteEquivalent);
-            if (mostGeneral.isPresent()) {
-                return mostGeneral.get();
+        visiting.removeAll(added);
+        return equivalentType(resolvedBounds);
+    }
+
+    /**
+     * What is known about an inference variable is also known about the ones that are the same type.
+     */
+    private void addEqualVariables(Set<InferenceVariableType> variables, Set<InferenceVariableType> visiting) {
+        if (visiting.contains(this) || !variables.add(this)) {
+            return;
+        }
+        for (ResolvedType type : bounds.get(BoundKind.EQUAL)) {
+            if (type instanceof InferenceVariableType) {
+                ((InferenceVariableType) type).addEqualVariables(variables, visiting);
             }
         }
-        if (concreteEquivalent.size() == 1) {
-            return concreteEquivalent.iterator().next();
-        }
-        Set<ResolvedType> notTypeVariables = equivalentTypes.stream().filter(t -> !t.isTypeVariable() && !hasInferenceVariables(t)).collect(Collectors.toSet());
-        if (notTypeVariables.size() == 1) {
-            return notTypeVariables.iterator().next();
-        }
-        if (notTypeVariables.size() == 0 && !superTypes.isEmpty()) {
-            if (superTypes.size() == 1) {
-                return superTypes.iterator().next();
+    }
+
+    private ResolvedType equivalentType(Map<BoundKind, Set<ResolvedType>> bounds) {
+        // A type variable can be one that has not been inferred in the argument, such as the one of `new ArrayList<>()`.
+        // For that reason the other types are more reliable, unless it is only known that they are supertypes.
+        for (BoundKind kind : Arrays.asList(BoundKind.EQUAL, BoundKind.LOWER)) {
+            Set<ResolvedType> types = select(bounds.get(kind), false);
+            if (!types.isEmpty()) {
+                return types.size() == 1 ? types.iterator().next() : mostGeneral(types);
             }
-            throw new IllegalStateException("Super types are: " + superTypes);
         }
-        throw new IllegalStateException("Equivalent types are: " + equivalentTypes);
+        return Stream.of(select(bounds.get(BoundKind.EQUAL), true), select(bounds.get(BoundKind.LOWER), true), select(bounds.get(BoundKind.UPPER), false), select(bounds.get(BoundKind.UPPER), true)).flatMap(Set::stream).findFirst().orElseGet(this::typeVariable);
+    }
+
+    private static Set<ResolvedType> select(Set<ResolvedType> types, boolean typeVariables) {
+        return types.stream().filter(type -> type.isTypeVariable() == typeVariables).collect(Collectors.toCollection(LinkedHashSet::new));
     }
 
     /**
      * Several arguments can give a type to the same type parameter, e.g. {@code Math.max(a, b)}. If one of the types can
      * be assigned by all the other ones, that is their least upper bound.
      */
-    private Optional<ResolvedType> mostGeneralType(Set<ResolvedType> types) {
-        List<ResolvedType> candidates = new ArrayList<>();
-        for (ResolvedType type : types) {
-            // The type of a lambda parameter constrains the type variable as the type it is bound to
-            ResolvedType candidate = type.isConstraint() ? type.asConstraintType().getBound() : type;
-            if (!hasInferenceVariables(candidate) && !candidate.isTypeVariable() && !candidates.contains(candidate)) {
-                candidates.add(candidate);
+    private ResolvedType mostGeneral(Set<ResolvedType> types) {
+        if (types.stream().allMatch(ResolvedType::isReferenceType)) {
+            List<ResolvedType> candidates = types.stream().filter(candidate -> types.stream().allMatch(candidate::isAssignableBy)).collect(Collectors.toList());
+            // Map.Entry<?, ?> and Map.Entry<? extends K, ? extends V> are assignable to each other as far as it can be
+            // known, but only the first one contains the other
+            Optional<ResolvedType> mostGeneral = Stream.concat(candidates.stream().filter(InferenceVariableType::hasOnlyUnboundedWildcards), candidates.stream()).findFirst();
+            if (mostGeneral.isPresent()) {
+                return mostGeneral.get();
             }
         }
-        if (candidates.size() == 1) {
-            return Optional.of(candidates.get(0));
+        ResolvedType result = leastUpperBound == null ? null : leastUpperBound.apply(types);
+        if (result == null) {
+            throw new IllegalStateException("The type can be any of " + types);
         }
-        if (!candidates.stream().allMatch(ResolvedType::isReferenceType)) {
-            return Optional.empty();
-        }
-        return candidates.stream().filter(candidate -> candidates.stream().allMatch(candidate::isAssignableBy)).findFirst();
+        return result;
     }
 
-    private boolean hasInferenceVariables(ResolvedType type) {
-        if (type instanceof InferenceVariableType) {
-            return true;
-        }
-        if (type.isReferenceType()) {
-            ResolvedReferenceType refType = type.asReferenceType();
-            for (ResolvedType t : refType.typeParametersValues()) {
-                if (hasInferenceVariables(t)) {
-                    return true;
-                }
-            }
-            return false;
-        }
-        if (type.isWildcard()) {
-            ResolvedWildcard wildcardType = type.asWildcard();
-            return wildcardType.isBounded() && hasInferenceVariables(wildcardType.getBoundedType());
-        }
-        return false;
+    private static boolean hasOnlyUnboundedWildcards(ResolvedType type) {
+        List<ResolvedType> typeArguments = type.asReferenceType().typeParametersValues();
+        return !typeArguments.isEmpty() && typeArguments.stream().allMatch(argument -> argument.isWildcard() && !argument.asWildcard().isBounded());
     }
 }

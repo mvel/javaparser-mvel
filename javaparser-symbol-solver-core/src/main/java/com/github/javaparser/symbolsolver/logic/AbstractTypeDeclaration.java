@@ -24,14 +24,11 @@ package com.github.javaparser.symbolsolver.logic;
 import com.github.javaparser.resolution.MethodUsage;
 import com.github.javaparser.resolution.declarations.ResolvedMethodDeclaration;
 import com.github.javaparser.resolution.declarations.ResolvedReferenceTypeDeclaration;
-import com.github.javaparser.resolution.declarations.ResolvedTypeParameterDeclaration;
 import com.github.javaparser.resolution.logic.FunctionalInterfaceLogic;
 import com.github.javaparser.resolution.types.ResolvedReferenceType;
-import com.github.javaparser.resolution.types.ResolvedType;
-import com.github.javaparser.utils.Pair;
+import com.github.javaparser.resolution.types.parametrization.TypeParameterSubstitution;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
-import java.util.List;
 import java.util.Set;
 
 /**
@@ -64,14 +61,10 @@ public abstract class AbstractTypeDeclaration implements ResolvedReferenceTypeDe
         }
 
         for (ResolvedReferenceType ancestor : getAllAncestors()) {
-            List<Pair<ResolvedTypeParameterDeclaration, ResolvedType>> typeParametersMap =
-                    ancestor.getTypeParametersMap();
+            TypeParameterSubstitution typeArguments = TypeParameterSubstitution.of(ancestor.getTypeParametersMap());
             for (MethodUsage mu : ancestor.getDeclaredMethods()) {
                 // replace type parameters to be able to filter away overridden generified methods
-                MethodUsage methodUsage = mu;
-                for (Pair<ResolvedTypeParameterDeclaration, ResolvedType> p : typeParametersMap) {
-                    methodUsage = methodUsage.replaceTypeParameter(p.a, p.b);
-                }
+                MethodUsage methodUsage = mu.replaceTypeParameters(typeArguments);
                 String signature = methodUsage.getSignature();
                 String returnType = methodUsage.getDeclaration().getReturnType().describe();
                 String enhancedSignature = returnType + " " + signature;

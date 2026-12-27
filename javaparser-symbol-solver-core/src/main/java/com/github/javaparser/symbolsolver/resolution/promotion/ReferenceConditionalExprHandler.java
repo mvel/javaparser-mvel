@@ -24,7 +24,7 @@ import com.github.javaparser.resolution.promotion.ConditionalExprHandler;
 import com.github.javaparser.resolution.types.ResolvedType;
 import com.github.javaparser.symbolsolver.resolution.typeinference.TypeHelper;
 import java.util.Arrays;
-import java.util.HashSet;
+import java.util.LinkedHashSet;
 
 public class ReferenceConditionalExprHandler implements ConditionalExprHandler {
     ResolvedType thenExpr;
@@ -45,6 +45,19 @@ public class ReferenceConditionalExprHandler implements ConditionalExprHandler {
         if (elseExpr.isNull()) {
             return thenExpr;
         }
-        return TypeHelper.leastUpperBound(new HashSet<>(Arrays.asList(thenExpr, elseExpr)));
+        if (isSupertype(thenExpr, elseExpr)) {
+            return thenExpr;
+        }
+        if (isSupertype(elseExpr, thenExpr)) {
+            return elseExpr;
+        }
+        return TypeHelper.leastUpperBound(new LinkedHashSet<>(Arrays.asList(thenExpr, elseExpr)));
+    }
+
+    private static boolean isSupertype(ResolvedType type, ResolvedType subtype) {
+        return type.equals(subtype)
+                || (type.isReferenceType()
+                        && subtype.isReferenceType()
+                        && subtype.asReferenceType().getAllAncestors().contains(type.asReferenceType()));
     }
 }

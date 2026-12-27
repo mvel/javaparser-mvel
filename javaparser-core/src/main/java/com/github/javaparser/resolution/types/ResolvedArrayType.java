@@ -21,6 +21,7 @@
 package com.github.javaparser.resolution.types;
 
 import com.github.javaparser.resolution.declarations.ResolvedTypeParameterDeclaration;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -107,6 +108,11 @@ public class ResolvedArrayType implements ResolvedType {
             return baseType.isAssignableBy(other.asArrayType().getComponentType());
         }
         return false;
+    }
+
+    @Override
+    public boolean mention(List<ResolvedTypeParameterDeclaration> typeParameters) {
+        return baseType.mention(typeParameters);
     }
 
     @Override

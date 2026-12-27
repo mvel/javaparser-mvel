@@ -56,19 +56,13 @@ class JavassistUtils {
             List<ResolvedType> typeParameterValues,
             ResolvedReferenceTypeDeclaration scopeType,
             CtClass ctClass) {
-        List<ResolvedTypeParameterDeclaration> typeParameters = scopeType.getTypeParameters();
-
         List<MethodUsage> methods = new ArrayList<>();
         for (CtMethod method : ctClass.getDeclaredMethods()) {
             if (method.getName().equals(name)
                     && ((method.getMethodInfo().getAccessFlags() & AccessFlag.BRIDGE) == 0)
                     && ((method.getMethodInfo().getAccessFlags() & AccessFlag.SYNTHETIC) == 0)) {
-                MethodUsage methodUsage = new MethodUsage(new JavassistMethodDeclaration(method, typeSolver));
-                for (int i = 0; i < typeParameters.size() && i < typeParameterValues.size(); i++) {
-                    ResolvedTypeParameterDeclaration tpToReplace = typeParameters.get(i);
-                    ResolvedType newValue = typeParameterValues.get(i);
-                    methodUsage = methodUsage.replaceTypeParameter(tpToReplace, newValue);
-                }
+                MethodUsage methodUsage = ContextHelper.usageOf(
+                        new JavassistMethodDeclaration(method, typeSolver), scopeType, typeParameterValues);
                 methods.add(methodUsage);
 
                 // no need to search for overloaded/inherited methods if the method has no parameters
@@ -82,7 +76,11 @@ class JavassistUtils {
             ancestor.getTypeDeclaration()
                     .flatMap(superClassTypeDeclaration -> ancestor.getTypeDeclaration())
                     .flatMap(interfaceTypeDeclaration -> ContextHelper.solveMethodAsUsage(
-                            interfaceTypeDeclaration, name, argumentsTypes, invokationContext, typeParameterValues))
+                            interfaceTypeDeclaration,
+                            name,
+                            argumentsTypes,
+                            invokationContext,
+                            ContextHelper.typeArgumentsOf(ancestor, scopeType, typeParameterValues)))
                     .ifPresent(methods::add);
         }
 

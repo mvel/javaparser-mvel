@@ -130,10 +130,8 @@ public class ResolvedTypeParametersMap {
     }
 
     public ResolvedType replaceAll(ResolvedType type) {
-        Map<ResolvedTypeParameterDeclaration, ResolvedType> inferredTypes = new HashMap<>();
-        for (ResolvedTypeParameterDeclaration typeParameterDeclaration : this.nameToDeclaration.values()) {
-            type = type.replaceTypeVariables(typeParameterDeclaration, getValue(typeParameterDeclaration), inferredTypes);
-        }
-        return type;
+        TypeParameterSubstitution substitution = new TypeParameterSubstitution();
+        nameToDeclaration.forEach((name, typeParameter) -> substitution.add(typeParameter, nameToValue.get(name)));
+        return substitution.apply(type);
     }
 }

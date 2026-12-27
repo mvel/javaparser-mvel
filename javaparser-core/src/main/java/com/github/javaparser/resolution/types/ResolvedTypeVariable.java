@@ -22,6 +22,7 @@ package com.github.javaparser.resolution.types;
 
 import com.github.javaparser.resolution.Context;
 import com.github.javaparser.resolution.declarations.ResolvedTypeParameterDeclaration;
+import com.github.javaparser.resolution.model.typesystem.LazyType;
 import java.util.List;
 import java.util.Map;
 
@@ -52,21 +53,18 @@ public class ResolvedTypeVariable implements ResolvedType {
     public boolean equals(Object o) {
         if (this == o)
             return true;
+        if (o instanceof LazyType) {
+            return equals(((LazyType) o).getType());
+        }
         if (o == null || getClass() != o.getClass())
             return false;
         ResolvedTypeVariable that = (ResolvedTypeVariable) o;
-        if (!typeParameter.getName().equals(that.typeParameter.getName()))
-            return false;
-        if (typeParameter.declaredOnType() != that.typeParameter.declaredOnType())
-            return false;
-        if (typeParameter.declaredOnMethod() != that.typeParameter.declaredOnMethod())
-            return false;
-        return true;
+        return typeParameter.isSameAs(that.typeParameter);
     }
 
     @Override
     public int hashCode() {
-        return typeParameter.hashCode();
+        return typeParameter.getName().hashCode();
     }
 
     @Override
@@ -76,7 +74,7 @@ public class ResolvedTypeVariable implements ResolvedType {
 
     @Override
     public ResolvedType replaceTypeVariables(ResolvedTypeParameterDeclaration tpToBeReplaced, ResolvedType replaced, Map<ResolvedTypeParameterDeclaration, ResolvedType> inferredTypes) {
-        if (tpToBeReplaced.getName().equals(this.typeParameter.getName())) {
+        if (typeParameter.isSameAs(tpToBeReplaced)) {
             inferredTypes.put(this.asTypeParameter(), replaced);
             return replaced;
         }
@@ -116,7 +114,7 @@ public class ResolvedTypeVariable implements ResolvedType {
             if (typeParameter.hasBound() && other.asTypeVariable().asTypeParameter().hasBound()) {
                 return typeParameter.getBounds().get(0).getType().isAssignableBy(other.asTypeVariable().asTypeParameter().getBounds().get(0).getType());
             }
-            return describe().equals(other.describe());
+            return typeParameter.isSameAs(other.asTypeParameter());
         }
         return true;
     }

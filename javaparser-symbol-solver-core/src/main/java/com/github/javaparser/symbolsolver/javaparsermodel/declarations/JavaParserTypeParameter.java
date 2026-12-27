@@ -63,18 +63,18 @@ public class JavaParserTypeParameter extends AbstractTypeDeclaration implements 
     @Override
     public boolean equals(Object o) {
         if (this == o) return true;
-        if (!(o instanceof JavaParserTypeParameter)) return false;
+        return o instanceof ResolvedTypeParameterDeclaration && isSameAs((ResolvedTypeParameterDeclaration) o);
+    }
 
-        JavaParserTypeParameter that = (JavaParserTypeParameter) o;
-
-        return wrappedNode != null && wrappedNode.equals(that.wrappedNode);
+    @Override
+    public boolean isSameAs(ResolvedTypeParameterDeclaration other) {
+        return other instanceof JavaParserTypeParameter && wrappedNode == ((JavaParserTypeParameter) other).wrappedNode
+                || ResolvedTypeParameterDeclaration.super.isSameAs(other);
     }
 
     @Override
     public int hashCode() {
-        int result = wrappedNode != null ? wrappedNode.hashCode() : 0;
-        result = 31 * result + (typeSolver != null ? typeSolver.hashCode() : 0);
-        return result;
+        return getName().hashCode();
     }
 
     @Override
