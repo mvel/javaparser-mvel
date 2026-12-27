@@ -171,6 +171,18 @@ class IncrementalResolutionTest {
         assertEquals("long", typeOf(cu, 0));
     }
 
+    /** Java does not allow it, but it must not matter what was resolved before. */
+    @Test
+    void variableThatIsUsedInItsOwnInitializer() {
+        CompilationUnit cu = parse("class A { long g(long a, long b) { return a; } int g(String a, int b) { return b; }"
+                + " void m(int p) { var b = g((long) b, p); } }");
+        resolveAll(cu);
+        cu.findFirst(NameExpr.class, name -> name.getNameAsString().equals("p"))
+                .get()
+                .replace(new NameExpr("b"));
+        assertEquals(resolveAll(cu.clone()), resolveAll(cu));
+    }
+
     @Test
     void changingAField() {
         CompilationUnit cu = parse("class A { int x; void m() { probe(x); } }");
