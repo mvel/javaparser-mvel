@@ -27,8 +27,10 @@ import com.github.javaparser.resolution.TypeSolver;
 import com.github.javaparser.resolution.declarations.ResolvedTypeDeclaration;
 import com.github.javaparser.resolution.model.SymbolReference;
 import com.github.javaparser.resolution.types.ResolvedType;
+import com.github.javaparser.resolution.types.ResolvedTypeVariable;
 import com.github.javaparser.symbolsolver.javaparsermodel.declarations.JavaParserTypeParameter;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * Limited version of ClassOrInterfaceDeclarationContext that only resolves type parameters for use by
@@ -48,5 +50,16 @@ public class ClassOrInterfaceDeclarationExtendsContext extends AbstractJavaParse
         }
 
         return super.solveType(name, typeArguments);
+    }
+
+    @Override
+    public Optional<ResolvedType> solveGenericType(String name) {
+        for (TypeParameter typeParameter : wrappedNode.getTypeParameters()) {
+            if (typeParameter.getName().getId().equals(name)) {
+                return Optional.of(new ResolvedTypeVariable(new JavaParserTypeParameter(typeParameter, typeSolver)));
+            }
+        }
+
+        return super.solveGenericType(name);
     }
 }
