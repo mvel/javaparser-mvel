@@ -33,7 +33,6 @@ import com.github.javaparser.resolution.MethodUsage;
 import com.github.javaparser.resolution.SymbolDeclarator;
 import com.github.javaparser.resolution.TypeSolver;
 import com.github.javaparser.resolution.declarations.ResolvedMethodDeclaration;
-import com.github.javaparser.resolution.declarations.ResolvedTypeParameterDeclaration;
 import com.github.javaparser.resolution.declarations.ResolvedValueDeclaration;
 import com.github.javaparser.resolution.logic.FunctionalInterfaceLogic;
 import com.github.javaparser.resolution.logic.InferenceContext;
@@ -42,6 +41,7 @@ import com.github.javaparser.resolution.model.SymbolReference;
 import com.github.javaparser.resolution.model.Value;
 import com.github.javaparser.resolution.model.typesystem.ReferenceTypeImpl;
 import com.github.javaparser.resolution.types.ResolvedLambdaConstraintType;
+import com.github.javaparser.resolution.types.ResolvedReferenceType;
 import com.github.javaparser.resolution.types.ResolvedType;
 import com.github.javaparser.symbolsolver.javaparsermodel.JavaParserFacade;
 import com.github.javaparser.symbolsolver.javaparsermodel.JavaParserFactory;
@@ -92,8 +92,10 @@ public class LambdaExprContext extends ExpressionContext<LambdaExpr> {
 
                             // Resolve each type variable of the lambda, and use this later to infer the type of each
                             // implicit parameter
-                            lambdaType.asReferenceType().getTypeDeclaration().ifPresent(typeDeclaration -> {
-                                inferenceContext.addPair(lambdaType, new ReferenceTypeImpl(typeDeclaration));
+                            ResolvedReferenceType declaringType = FunctionalInterfaceLogic.getDeclaringType(
+                                    lambdaType.asReferenceType(), functionalMethod);
+                            declaringType.getTypeDeclaration().ifPresent(typeDeclaration -> {
+                                inferenceContext.addPair(declaringType, new ReferenceTypeImpl(typeDeclaration));
                             });
 
                             // --- Outer-context type parameter inference for static generic methods ---
@@ -255,28 +257,9 @@ public class LambdaExprContext extends ExpressionContext<LambdaExpr> {
      * Infers the type of a parameter of a lambda expression
      */
     private Optional<ResolvedType> solveLambdaParameter(ResolvedType t, int parameterIndex) {
-        ResolvedType lambdaType = null;
-        Optional<MethodUsage> functionalMethod = FunctionalInterfaceLogic.getFunctionalMethod(t);
-        if (functionalMethod.isPresent()) {
-            lambdaType = functionalMethod.get().getParamType(parameterIndex);
-
-            // Replace parameter from declarator
-            Map<ResolvedTypeParameterDeclaration, ResolvedType> inferredTypes = new HashMap<>();
-            if (lambdaType.isReferenceType()) {
-                for (com.github.javaparser.utils.Pair<ResolvedTypeParameterDeclaration, ResolvedType> entry :
-                        lambdaType.asReferenceType().getTypeParametersMap()) {
-                    if (entry.b.isTypeVariable() && entry.b.asTypeParameter().declaredOnType()) {
-                        ResolvedType ot =
-                                t.asReferenceType().typeParametersMap().getValue(entry.a);
-                        lambdaType = lambdaType.replaceTypeVariables(entry.a, ot, inferredTypes);
-                    }
-                }
-            } else if (lambdaType.isTypeVariable()
-                    && lambdaType.asTypeParameter().declaredOnType()) {
-                lambdaType = t.asReferenceType().typeParametersMap().getValue(lambdaType.asTypeParameter());
-            }
-        }
-        return Optional.ofNullable(lambdaType);
+        return FunctionalInterfaceLogic.getFunctionalMethod(t)
+                .map(method -> FunctionalInterfaceLogic.getDeclaringType(t.asReferenceType(), method)
+                        .useThisTypeParametersOnTheGivenType(method.getParamType(parameterIndex)));
     }
 
     @Override

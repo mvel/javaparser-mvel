@@ -579,6 +579,36 @@ class LambdaResolutionTest extends AbstractResolutionTest {
                 parametersIn("Function<Integer, ? extends Function<String, Integer>> f = x -> y -> use(x, y);"));
     }
 
+    /** The functional method is the one of Function, for which UnaryOperator gives both type arguments. */
+    @Test
+    void lambdaOfAnInterfaceThatInheritsItsFunctionalMethod() {
+        assertEquals("s: java.lang.String", parametersIn("UnaryOperator<String> f = s -> use(s) + \"\";"));
+        assertEquals(
+                "s: java.util.function.Supplier<java.lang.String>",
+                parametersIn("UnaryOperator<Supplier<String>> f = s -> { use(s); return s; };"));
+        assertEquals(
+                "s: java.util.function.Supplier<java.lang.String>",
+                parametersIn("UnaryOperator<Supplier<String>> f = s -> () -> \"\" + use(s);"));
+        assertEquals(
+                "x: java.lang.Integer, y: java.lang.Integer",
+                parametersIn("Supplier<UnaryOperator<Integer>> f = () -> x -> use(x); BinaryOperator<Integer> g = (x, y) -> use(y);"));
+        assertEquals("s: java.lang.String", parametersIn("List<String> l = null; l.replaceAll(s -> use(s) + \"\");"));
+        assertEquals(
+                "a: java.lang.Integer, b: java.lang.Integer",
+                parametersIn("List<Integer> l = null; l.stream().reduce(0, (a, b) -> use(a, b));"));
+        assertEquals("java.lang.String", typeOf("s.get()", "UnaryOperator<Supplier<String>> f = s -> () -> s.get();"));
+    }
+
+    private static String typeOf(String call, String statements) {
+        String source = "import java.util.function.*;\nclass Test { void test() { " + statements + " } }";
+        StaticJavaParser.getParserConfiguration().setSymbolResolver(new JavaSymbolSolver(new ReflectionTypeSolver()));
+        return StaticJavaParser.parse(source).findAll(MethodCallExpr.class).stream()
+                .filter(candidate -> candidate.toString().equals(call))
+                .findFirst()
+                .map(found -> found.calculateResolvedType().describe())
+                .orElseThrow(IllegalArgumentException::new);
+    }
+
     @Test
     void lambdaThatReturnsALambdaAsAnArgument() {
         assertEquals(

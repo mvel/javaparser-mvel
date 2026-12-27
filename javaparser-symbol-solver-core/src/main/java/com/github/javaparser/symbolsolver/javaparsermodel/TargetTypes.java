@@ -188,8 +188,8 @@ public final class TargetTypes {
      */
     private static Optional<ResolvedType> returnedByFunctionalMethod(ResolvedType functionalInterface) {
         return FunctionalInterfaceLogic.getFunctionalMethod(functionalInterface)
-                .map(MethodUsage::returnType)
-                .map(type -> functionalInterface.asReferenceType().useThisTypeParametersOnTheGivenType(type))
+                .map(method -> FunctionalInterfaceLogic.getDeclaringType(functionalInterface.asReferenceType(), method)
+                        .useThisTypeParametersOnTheGivenType(method.returnType()))
                 .map(type -> type.isWildcard() && type.asWildcard().isBounded()
                         ? type.asWildcard().getBoundedType()
                         : type);

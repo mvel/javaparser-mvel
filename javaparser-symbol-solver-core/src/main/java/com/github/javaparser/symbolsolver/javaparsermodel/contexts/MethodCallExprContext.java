@@ -340,12 +340,8 @@ public class MethodCallExprContext extends ExpressionContext<MethodCallExpr> {
             // actual type arguments (e.g. "? extends K", not the raw "R").
             MethodUsage sam = samOpt.get();
             if (formalParamType.isReferenceType()) {
-                // The SAM can be inherited: BinaryOperator<T> has the one of BiFunction<T, T, T>
-                String declaringType = sam.declaringType().getQualifiedName();
-                ResolvedReferenceType samType = formalParamType.asReferenceType().getAllAncestors().stream()
-                        .filter(ancestor -> ancestor.getQualifiedName().equals(declaringType))
-                        .findFirst()
-                        .orElse(formalParamType.asReferenceType());
+                ResolvedReferenceType samType =
+                        FunctionalInterfaceLogic.getDeclaringType(formalParamType.asReferenceType(), sam);
                 for (Pair<ResolvedTypeParameterDeclaration, ResolvedType> typeParamEntry :
                         samType.getTypeParametersMap()) {
                     sam = sam.replaceTypeParameter(typeParamEntry.a, typeParamEntry.b);

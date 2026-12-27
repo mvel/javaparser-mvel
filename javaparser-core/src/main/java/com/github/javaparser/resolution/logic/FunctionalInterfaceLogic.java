@@ -22,6 +22,7 @@ package com.github.javaparser.resolution.logic;
 
 import com.github.javaparser.resolution.MethodUsage;
 import com.github.javaparser.resolution.declarations.ResolvedReferenceTypeDeclaration;
+import com.github.javaparser.resolution.types.ResolvedReferenceType;
 import com.github.javaparser.resolution.types.ResolvedType;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
@@ -91,6 +92,20 @@ public final class FunctionalInterfaceLogic {
         // If the interface redeclares an inherited method, it is the one of the interface: the other one is overridden.
         String qualifiedName = typeDeclaration.getQualifiedName();
         return methods.stream().filter(candidate -> methods.stream().allMatch(other -> other == candidate || canOverride(candidate, other))).max(Comparator.comparing(method -> method.declaringType().getQualifiedName().equals(qualifiedName)));
+    }
+
+    /**
+     * The functional method can be inherited: BinaryOperator&lt;T&gt; has the one of BiFunction&lt;T, T, T&gt;. The type
+     * variables in its signature are the ones of the interface that declares it.
+     *
+     * @return the given functional interface, or the one of its ancestors that declares the method
+     */
+    public static ResolvedReferenceType getDeclaringType(ResolvedReferenceType functionalInterface, MethodUsage functionalMethod) {
+        String declaringType = functionalMethod.declaringType().getQualifiedName();
+        if (functionalInterface.getQualifiedName().equals(declaringType)) {
+            return functionalInterface;
+        }
+        return functionalInterface.getAllAncestors().stream().filter(ancestor -> ancestor.getQualifiedName().equals(declaringType)).findFirst().orElse(functionalInterface);
     }
 
     private static boolean canOverride(MethodUsage method, MethodUsage other) {
