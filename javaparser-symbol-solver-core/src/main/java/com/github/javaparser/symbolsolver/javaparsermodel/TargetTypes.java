@@ -209,7 +209,7 @@ public final class TargetTypes {
     }
 
     /** The expression that is passed if the lambda is, as in {@code f(b ? (s -> 1) : null)}. */
-    private static Node argumentOf(LambdaExpr lambda) {
+    static Node argumentOf(LambdaExpr lambda) {
         Node argument = lambda;
         Node parent = argument.getParentNode().orElse(null);
         while (parent instanceof EnclosedExpr || parent instanceof ConditionalExpr) {

@@ -286,6 +286,10 @@ method reference is now also the one that its place asks for. In `(Deque<E> z) -
 declared one; to look for it in the call could end in an endless recursion. Another 191 expressions of the three projects are
 better, and none worse.
 
+If that diamond has a lambda itself, as in `groupingBy(s -> s.length(), () -> new TreeMap<>((x, y) -> y - x), toList())`, the
+bound of the type parameter that stands for the map says that `x` and `y` are integers. They were of type `Object`. The three
+projects have no such code, and nothing changes in them.
+
 ### Edits compared with a fresh resolution
 
 `IncrementalResolutionTest` and `DeclarationChangesTest` change an AST at random, resolve some types between the changes, and
@@ -305,8 +309,6 @@ Each rule of the table of [what is discarded](#what-changes) was also broken on 
   has not been reviewed in full by another person.
 - **Changes that bypass the setters** are not noticed. Moving or replacing a node with the API of JavaParser is.
 - These bugs existed before, and remain:
-  - in a lambda that is passed to a diamond, which is itself returned by a lambda, the parameters can be of type `Object`, as
-    `x` and `y` in `strings.collect(groupingBy(s -> s.length(), () -> new TreeMap<>((x, y) -> y - x), toList()))`;
   - a type parameter that is only thrown, as the `X` of `<X extends Throwable> void run(Action<X> action)`, is not inferred from
     the body of the lambda;
   - a type parameter that only the body of a lambda determines can remain unknown, e.g. in `f(x -> 1)`;

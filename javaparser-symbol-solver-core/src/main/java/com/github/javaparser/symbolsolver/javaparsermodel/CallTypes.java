@@ -207,8 +207,12 @@ public final class CallTypes {
                 type.asReferenceType().getTypeDeclaration().get();
         ResolvedType typeWithParameters =
                 type.asReferenceType().isRawType() ? ReferenceTypeImpl.undeterminedParameters(declaration) : type;
-        Optional<ResolvedType> targetType = targetType(creation, typeWithParameters, withLambdas, typeSolver)
-                .filter(target -> isKnown(target, creation));
+        Optional<ResolvedType> resultType =
+                withLambdas ? Optional.empty() : typeOfResultFromOtherLambdas(creation, typeSolver);
+        Optional<ResolvedType> targetType = resultType.isPresent()
+                ? resultType
+                : targetType(creation, typeWithParameters, withLambdas, typeSolver)
+                        .filter(target -> isKnown(target, creation));
         boolean isOpen =
                 (targetType.isPresent() || hasNoTarget(creation)) && isOpen(creation, type, withLambdas, typeSolver);
         Optional<ResolvedConstructorDeclaration> constructor =
@@ -541,20 +545,83 @@ public final class CallTypes {
         if (hasKnownParameters(type, call)) {
             return type;
         }
+        ResolvedType result = typeArgumentsFromOtherLambdas(call, argument, typeSolver)
+                .apply(declaredType(calledDeclaration(call, typeSolver), argument, call));
+        return hasKnownParameters(result, call) ? result : type;
+    }
+
+    /**
+     * What a lambda returns can have the type of a type parameter that only the lambda determines, as the {@code M extends
+     * Map<K, D>} of {@code groupingBy(s -> s.length(), () -> new TreeMap<>((x, y) -> y - x), toList())}. Its bound says
+     * what the types of x and y are then (JLS 18.1.3).
+     *
+     * @param creation a diamond
+     * @return nothing if a lambda does not return it, or if none of its arguments needs to know it
+     */
+    private static Optional<ResolvedType> typeOfResultFromOtherLambdas(
+            ObjectCreationExpr creation, TypeSolver typeSolver) {
+        if (creation.getArguments().stream().noneMatch(FunctionArguments::needsParameterTypes)) {
+            return Optional.empty();
+        }
+        Node result = creation;
+        Node parent = result.getParentNode().orElse(null);
+        while (parent instanceof EnclosedExpr
+                || parent instanceof ConditionalExpr && ((ConditionalExpr) parent).getCondition() != result) {
+            result = parent;
+            parent = result.getParentNode().orElse(null);
+        }
+        LambdaExpr lambda =
+                parent == null ? null : parent.findAncestor(LambdaExpr.class).orElse(null);
+        if (lambda == null || !LambdaBodies.results(lambda).contains(result)) {
+            return Optional.empty();
+        }
+        Expression argument = (Expression) TargetTypes.argumentOf(lambda);
+        Node call = argument.getParentNode().orElse(null);
+        if (!(call instanceof MethodCallExpr || isDiamond(call))
+                || positionOf(argument, ((NodeWithArguments<?>) call).getArguments()) < 0) {
+            return Optional.empty();
+        }
+        ResolvedMethodLikeDeclaration declaration = calledDeclaration((Expression) call, typeSolver);
+        return TargetTypes.returnedByFunctionalMethod(declaredType(declaration, argument, (Expression) call))
+                .flatMap(type -> type.isTypeVariable()
+                        ? type.asTypeParameter().getBounds().stream()
+                                .filter(ResolvedTypeParameterDeclaration.Bound::isExtends)
+                                .map(ResolvedTypeParameterDeclaration.Bound::getType)
+                                .findFirst()
+                        : Optional.of(type))
+                .filter(ResolvedType::isReferenceType)
+                .map(typeArgumentsFromOtherLambdas((Expression) call, argument, typeSolver)::apply)
+                .flatMap(type -> knownPart(type, creation));
+    }
+
+    private static ResolvedType declaredType(
+            ResolvedMethodLikeDeclaration declaration, Expression argument, Expression call) {
+        return declaredType(declaration, positionOf(argument, ((NodeWithArguments<?>) call).getArguments()));
+    }
+
+    private static ResolvedMethodLikeDeclaration calledDeclaration(Expression call, TypeSolver typeSolver) {
         JavaParserFacade facade = JavaParserFacade.get(typeSolver);
-        ResolvedMethodLikeDeclaration declaration;
+        return call.isMethodCallExpr()
+                ? facade.calledMethod(call.asMethodCallExpr())
+                : facade.solve(call.asObjectCreationExpr(), false).getCorrespondingDeclaration();
+    }
+
+    /**
+     * @return what is known about the type parameters without the given argument
+     */
+    private static TypeParameterSubstitution typeArgumentsFromOtherLambdas(
+            Expression call, Expression argument, TypeSolver typeSolver) {
+        JavaParserFacade facade = JavaParserFacade.get(typeSolver);
+        ResolvedMethodLikeDeclaration declaration = calledDeclaration(call, typeSolver);
         List<ResolvedTypeParameterDeclaration> typeParameters;
         TypeParameterSubstitution typeArguments;
         if (call.isMethodCallExpr()) {
-            MethodUsage method = facade.solveMethodForLambdas(call.asMethodCallExpr());
-            declaration = method.getDeclaration();
             typeParameters = declaration.getTypeParameters();
-            typeArguments = method.typeParametersMap().toSubstitution();
+            typeArguments = facade.solveMethodForLambdas(call.asMethodCallExpr())
+                    .typeParametersMap()
+                    .toSubstitution();
         } else {
-            ResolvedConstructorDeclaration constructor =
-                    facade.solve(call.asObjectCreationExpr(), false).getCorrespondingDeclaration();
-            declaration = constructor;
-            typeParameters = MethodInference.typeParametersOfDiamond(constructor);
+            typeParameters = MethodInference.typeParametersOfDiamond((ResolvedConstructorDeclaration) declaration);
             typeArguments = facade.solveDiamondForLambdas(call.asObjectCreationExpr());
         }
         TypeParameterSubstitution known = new TypeParameterSubstitution();
@@ -576,9 +643,10 @@ public final class CallTypes {
                 types.add(parameterType);
             }
         }
-        ResolvedType result = MethodInference.inferFromLambdas(typeParameters, others, types, typeSolver)
-                .apply(known.apply(declaredType(declaration, positionOf(argument, arguments))));
-        return hasKnownParameters(result, call) ? result : type;
+        MethodInference.inferFromLambdas(typeParameters, others, types, typeSolver).getValues().stream()
+                .filter(value -> known.getValues().stream().noneMatch(other -> other.a.isSameAs(value.a)))
+                .forEach(value -> known.add(value.a, value.b));
+        return known;
     }
 
     private static boolean hasKnownParameters(ResolvedType functionalInterface, Node place) {

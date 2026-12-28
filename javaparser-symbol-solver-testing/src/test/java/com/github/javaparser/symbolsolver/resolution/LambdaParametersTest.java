@@ -44,6 +44,7 @@ class LambdaParametersTest {
     private static CompilationUnit body(String body) {
         return parse("import java.util.*; import java.util.function.*; import java.util.stream.*; class A {"
                 + " static class Then<P, Q, R> { Then(Function<P, Q> f, Function<Q, R> g) {} }"
+                + " static class Index<K, M extends Map<K, K>> { Index(K key, Supplier<M> map) {} }"
                 + " static <P, Q> Function<P, Q> function(Function<P, Q> f) { return f; }"
                 + " static <P, Q, R> Function<P, R> then(Function<P, Q> f, Function<Q, R> g) { return null; }"
                 + " void sort(Comparator<String> c) {} Comparator<String> field;"
@@ -227,6 +228,51 @@ class LambdaParametersTest {
                 "var c = Collector.of(Collections::<String>emptyList, (s, e) -> { }, (x, y) -> x); c.hashCode();",
                 "x",
                 "List<String>");
+    }
+
+    @Test
+    void lambdasInADiamondThatALambdaReturns() {
+        for (String map : new String[] {
+            "() -> new TreeMap<>((x, y) -> y - x)",
+            "() -> { return new TreeMap<>((x, y) -> y - x); }",
+            "() -> b ? new TreeMap<>((x, y) -> y - x) : (new TreeMap<>())"
+        }) {
+            assertTypes(
+                    "var m = l.stream().collect(Collectors.groupingBy(s -> s.length(), " + map
+                            + ", Collectors.mapping(t -> t.trim(), Collectors.toList()))); m.size();",
+                    "m",
+                    "TreeMap<Integer, List<String>>",
+                    "x",
+                    "Integer",
+                    "y - x",
+                    "int",
+                    "new TreeMap<>((x, y) -> y - x)",
+                    "TreeMap<Integer, List<String>>",
+                    "t",
+                    "String");
+        }
+        assertTypes(
+                "var m = l.stream().collect(Collectors.toMap(s -> s.length(), s -> s, (p, q) -> p,"
+                        + " () -> new TreeMap<>(Comparator.comparing(x -> -x)))); m.size();",
+                "m",
+                "TreeMap<Integer, String>",
+                "x",
+                "Integer",
+                "p",
+                "String");
+        assertTypes(
+                "var c = l.stream().map(s -> s.length()).collect(Collectors.toCollection("
+                        + "() -> new TreeSet<>((x, y) -> y - x))); c.first();",
+                "c",
+                "TreeSet<Integer>",
+                "x",
+                "Integer");
+        assertTypes(
+                "var i = new Index<>(1, () -> new TreeMap<>((x, y) -> y - x)); i.hashCode();",
+                "i",
+                "Index<Integer, TreeMap<Integer, Integer>>",
+                "x",
+                "Integer");
     }
 
     @Test

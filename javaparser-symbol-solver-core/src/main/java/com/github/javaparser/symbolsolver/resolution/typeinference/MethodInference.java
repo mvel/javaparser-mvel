@@ -250,6 +250,7 @@ public final class MethodInference {
             if (targetType != null) {
                 context.addActualType(targetType, context.addSingle(ReferenceTypeImpl.undeterminedParameters(type)));
             }
+            addDeclaredBounds(context, typeParameters, context::addSingle);
             context.incorporate();
         } catch (ConflictingGenericTypesException e) {
             return Optional.empty();

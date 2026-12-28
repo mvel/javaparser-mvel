@@ -583,6 +583,7 @@ class IncrementalResolutionTest {
         "t((var e) -> e, e -> f(e))",
         "new TreeMap<>()",
         "g(x, () -> new TreeMap<>())",
+        "g(x, () -> new TreeMap<>((d, e) -> h(d)))",
         "g(a, HashMap::new)",
         "w((List<String> e) -> new ArrayList<>(e))",
         "1",
