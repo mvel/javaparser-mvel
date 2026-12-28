@@ -20,7 +20,6 @@
  */
 package com.github.javaparser.resolution.types.parametrization;
 
-
 import com.github.javaparser.resolution.declarations.ResolvedTypeParameterDeclaration;
 import com.github.javaparser.resolution.types.ResolvedArrayType;
 import com.github.javaparser.resolution.types.ResolvedLambdaConstraintType;
@@ -93,10 +92,13 @@ public class TypeParameterSubstitution {
             if (replaced == wildcard.getBoundedType()) {
                 return type;
             }
-            return wildcard.isExtends() ? ResolvedWildcard.extendsBound(replaced) : ResolvedWildcard.superBound(replaced);
+            return wildcard.isExtends()
+                    ? ResolvedWildcard.extendsBound(replaced)
+                    : ResolvedWildcard.superBound(replaced);
         }
         if (type.isConstraint()) {
-            return ResolvedLambdaConstraintType.bound(apply(type.asConstraintType().getBound()));
+            return ResolvedLambdaConstraintType.bound(
+                    apply(type.asConstraintType().getBound()));
         }
         if (type.isReferenceType()) {
             return type.asReferenceType().transformTypeParameters(this::apply);

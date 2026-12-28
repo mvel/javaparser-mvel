@@ -50,13 +50,17 @@ public interface ResolvedTypeParameterValueProvider {
         if (type.isTypeVariable()) {
             ResolvedTypeParameterDeclaration typeParameter = type.asTypeParameter();
             // The type variables of the value are not replaced in turn: they are not the ones of this type
-            return typeParameter.declaredOnType() ? typeParamValue(typeParameter).orElse(type) : type;
+            return typeParameter.declaredOnType()
+                    ? typeParamValue(typeParameter).orElse(type)
+                    : type;
         }
         if (type.isWildcard() && type.asWildcard().isBounded()) {
             if (type.asWildcard().isExtends()) {
-                return ResolvedWildcard.extendsBound(useThisTypeParametersOnTheGivenType(type.asWildcard().getBoundedType()));
+                return ResolvedWildcard.extendsBound(
+                        useThisTypeParametersOnTheGivenType(type.asWildcard().getBoundedType()));
             }
-            return ResolvedWildcard.superBound(useThisTypeParametersOnTheGivenType(type.asWildcard().getBoundedType()));
+            return ResolvedWildcard.superBound(
+                    useThisTypeParametersOnTheGivenType(type.asWildcard().getBoundedType()));
         }
         if (type.isReferenceType()) {
             type = type.asReferenceType().transformTypeParameters(this::useThisTypeParametersOnTheGivenType);

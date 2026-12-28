@@ -67,7 +67,8 @@ public final class FunctionalInterfaceLogic {
         if (!type.isReferenceType()) {
             return Optional.empty();
         }
-        Optional<ResolvedReferenceTypeDeclaration> optionalTypeDeclaration = type.asReferenceType().getTypeDeclaration();
+        Optional<ResolvedReferenceTypeDeclaration> optionalTypeDeclaration =
+                type.asReferenceType().getTypeDeclaration();
         if (!optionalTypeDeclaration.isPresent()) {
             return Optional.empty();
         }
@@ -85,14 +86,21 @@ public final class FunctionalInterfaceLogic {
         // We need to find all abstract methods
         // Remove methods inherited by Object:
         Set<MethodUsage> // Remove methods inherited by Object:
-        // Consider the case of Comparator which define equals. It would be considered a functional method.
-        methods = typeDeclaration.getAllMethods().stream().filter(m -> m.getDeclaration().isAbstract()).filter(m -> !isPublicMemberOfObject(m)).collect(Collectors.toSet());
+                // Consider the case of Comparator which define equals. It would be considered a functional method.
+                methods = typeDeclaration.getAllMethods().stream()
+                        .filter(m -> m.getDeclaration().isAbstract())
+                        .filter(m -> !isPublicMemberOfObject(m))
+                        .collect(Collectors.toSet());
         // The same method can be declared by several interfaces. The functional method is the one whose signature is a
         // subsignature of all the other ones, and that is return-type-substitutable for them.
         // See https://docs.oracle.com/javase/specs/jls/se8/html/jls-9.html#jls-9.8
         // If the interface redeclares an inherited method, it is the one of the interface: the other one is overridden.
         String qualifiedName = typeDeclaration.getQualifiedName();
-        return methods.stream().filter(candidate -> methods.stream().allMatch(other -> other == candidate || canOverride(candidate, other))).max(Comparator.comparing(method -> method.declaringType().getQualifiedName().equals(qualifiedName)));
+        return methods.stream()
+                .filter(candidate ->
+                        methods.stream().allMatch(other -> other == candidate || canOverride(candidate, other)))
+                .max(Comparator.comparing(
+                        method -> method.declaringType().getQualifiedName().equals(qualifiedName)));
     }
 
     /**
@@ -101,12 +109,16 @@ public final class FunctionalInterfaceLogic {
      *
      * @return the given functional interface, or the one of its ancestors that declares the method
      */
-    public static ResolvedReferenceType getDeclaringType(ResolvedReferenceType functionalInterface, MethodUsage functionalMethod) {
+    public static ResolvedReferenceType getDeclaringType(
+            ResolvedReferenceType functionalInterface, MethodUsage functionalMethod) {
         String declaringType = functionalMethod.declaringType().getQualifiedName();
         if (functionalInterface.getQualifiedName().equals(declaringType)) {
             return functionalInterface;
         }
-        return functionalInterface.getAllAncestors().stream().filter(ancestor -> ancestor.getQualifiedName().equals(declaringType)).findFirst().orElse(functionalInterface);
+        return functionalInterface.getAllAncestors().stream()
+                .filter(ancestor -> ancestor.getQualifiedName().equals(declaringType))
+                .findFirst()
+                .orElse(functionalInterface);
     }
 
     /**
@@ -116,18 +128,23 @@ public final class FunctionalInterfaceLogic {
     public static Optional<MethodUsage> getParametrizedFunctionalMethod(ResolvedType type) {
         return getFunctionalMethod(type).map(method -> {
             ResolvedReferenceType methodType = getDeclaringType(type.asReferenceType(), method);
-            return methodType.isRawType() ? method : method.replaceTypeParameters(TypeParameterSubstitution.of(methodType.getTypeParametersMap()));
+            return methodType.isRawType()
+                    ? method
+                    : method.replaceTypeParameters(TypeParameterSubstitution.of(methodType.getTypeParametersMap()));
         });
     }
 
     private static boolean canOverride(MethodUsage method, MethodUsage other) {
-        return (method.isSameSignature(other) || method.isSubSignature(other) || other.isSubSignature(method)) && method.isReturnTypeSubstituable(other);
+        return (method.isSameSignature(other) || method.isSubSignature(other) || other.isSubSignature(method))
+                && method.isReturnTypeSubstituable(other);
     }
 
     public static boolean isFunctionalInterfaceType(ResolvedType type) {
         if (type.isReferenceType()) {
-            Optional<ResolvedReferenceTypeDeclaration> optionalTypeDeclaration = type.asReferenceType().getTypeDeclaration();
-            if (optionalTypeDeclaration.isPresent() && optionalTypeDeclaration.get().hasAnnotation(JAVA_LANG_FUNCTIONAL_INTERFACE)) {
+            Optional<ResolvedReferenceTypeDeclaration> optionalTypeDeclaration =
+                    type.asReferenceType().getTypeDeclaration();
+            if (optionalTypeDeclaration.isPresent()
+                    && optionalTypeDeclaration.get().hasAnnotation(JAVA_LANG_FUNCTIONAL_INTERFACE)) {
                 return true;
             }
         }
@@ -135,14 +152,24 @@ public final class FunctionalInterfaceLogic {
     }
 
     private static String getSignature(Method m) {
-        return String.format("%s(%s)", m.getName(), String.join(", ", Arrays.stream(m.getParameters()).map(p -> toSignature(p)).collect(Collectors.toList())));
+        return String.format(
+                "%s(%s)",
+                m.getName(),
+                String.join(
+                        ", ",
+                        Arrays.stream(m.getParameters())
+                                .map(p -> toSignature(p))
+                                .collect(Collectors.toList())));
     }
 
     private static String toSignature(Parameter p) {
         return p.getType().getCanonicalName();
     }
 
-    private static List<String> OBJECT_PUBLIC_METHODS_SIGNATURES = Arrays.stream(Object.class.getDeclaredMethods()).filter(m -> Modifier.isPublic(m.getModifiers())).map(method -> getSignature(method)).collect(Collectors.toList());
+    private static List<String> OBJECT_PUBLIC_METHODS_SIGNATURES = Arrays.stream(Object.class.getDeclaredMethods())
+            .filter(m -> Modifier.isPublic(m.getModifiers()))
+            .map(method -> getSignature(method))
+            .collect(Collectors.toList());
 
     private static boolean isPublicMemberOfObject(MethodUsage m) {
         return OBJECT_PUBLIC_METHODS_SIGNATURES.contains(m.getDeclaration().getSignature());

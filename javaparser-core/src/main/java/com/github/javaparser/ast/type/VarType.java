@@ -143,7 +143,8 @@ public class VarType extends Type {
     }
 
     // The `var` whose type is being inferred by the current thread
-    private static final ThreadLocal<Set<VarType>> BEING_INFERRED = ThreadLocal.withInitial(() -> Collections.newSetFromMap(new IdentityHashMap<>()));
+    private static final ThreadLocal<Set<VarType>> BEING_INFERRED =
+            ThreadLocal.withInitial(() -> Collections.newSetFromMap(new IdentityHashMap<>()));
 
     @Override
     public ResolvedType convertToUsage(Context context) {
@@ -158,7 +159,8 @@ public class VarType extends Type {
         if (isUsedInItsInitializer() || !beingInferred.add(this)) {
             // e.g. `var a = a;`, see JLS 14.4.1. It is not valid, but it can be met while the code is being edited.
             // It is found out before starting, or the types would depend on the expression that is resolved first.
-            throw new UnsolvedSymbolException("Cannot infer the type of a `var` whose initializer refers to itself: " + getParentNode().map(Node::toString).orElse(""));
+            throw new UnsolvedSymbolException("Cannot infer the type of a `var` whose initializer refers to itself: "
+                    + getParentNode().map(Node::toString).orElse(""));
         }
         try {
             return inferType(context, typeOf);
@@ -215,16 +217,22 @@ public class VarType extends Type {
                 if (iterType.isReferenceType()) {
                     // The type of a variable in a for-each loop with an
                     // Iterable with parameter type
-                    List<ResolvedType> parametersType = iterType.asReferenceType().typeParametersMap().getTypes();
+                    List<ResolvedType> parametersType =
+                            iterType.asReferenceType().typeParametersMap().getTypes();
                     if (parametersType.isEmpty()) {
-                        Optional<ResolvedTypeDeclaration> oObjectDeclaration = context.solveType(JAVA_LANG_OBJECT).getDeclaration();
-                        return oObjectDeclaration.map(decl -> ReferenceTypeImpl.undeterminedParameters(decl.asReferenceType())).orElseThrow(() -> new UnsupportedOperationException());
+                        Optional<ResolvedTypeDeclaration> oObjectDeclaration =
+                                context.solveType(JAVA_LANG_OBJECT).getDeclaration();
+                        return oObjectDeclaration
+                                .map(decl -> ReferenceTypeImpl.undeterminedParameters(decl.asReferenceType()))
+                                .orElseThrow(() -> new UnsupportedOperationException());
                     }
                     return parametersType.get(0);
                 }
             }
         }
-        return initializer.map(typeOf).orElseThrow(() -> new IllegalStateException("Cannot resolve `var` which has no initializer."));
+        return initializer
+                .map(typeOf)
+                .orElseThrow(() -> new IllegalStateException("Cannot resolve `var` which has no initializer."));
     }
 
     private Optional<ForEachStmt> forEachStmtWithVariableDeclarator(VariableDeclarator variableDeclarator) {

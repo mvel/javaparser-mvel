@@ -62,7 +62,15 @@ public class SourcePrinter {
      * For printers in other packages that note what is printed where.
      */
     protected SourcePrinter(final PrinterConfiguration configuration) {
-        this(configuration.get(new DefaultConfigurationOption(ConfigOption.INDENTATION)).get().asValue(), configuration.get(new DefaultConfigurationOption(ConfigOption.END_OF_LINE_CHARACTER)).get().asString());
+        this(
+                configuration
+                        .get(new DefaultConfigurationOption(ConfigOption.INDENTATION))
+                        .get()
+                        .asValue(),
+                configuration
+                        .get(new DefaultConfigurationOption(ConfigOption.END_OF_LINE_CHARACTER))
+                        .get()
+                        .asString());
     }
 
     SourcePrinter(Indentation indentation, String eol) {
@@ -77,7 +85,7 @@ public class SourcePrinter {
      */
     public SourcePrinter indent() {
         String currentIndent = indents.peek();
-        switch(indentation.getType()) {
+        switch (indentation.getType()) {
             case SPACES:
             case TABS_WITH_SPACE_ALIGN:
                 indents.push(currentIndent + indentation.getIndent());
@@ -105,7 +113,7 @@ public class SourcePrinter {
             throw new IllegalStateException("Attempt to indent less than the previous indent.");
         }
         StringBuilder newIndent = new StringBuilder(lastPrintedIndent);
-        switch(indentation.getType()) {
+        switch (indentation.getType()) {
             case SPACES:
             case TABS_WITH_SPACE_ALIGN:
                 while (newIndent.length() < column) {
@@ -128,9 +136,15 @@ public class SourcePrinter {
                     fullTab.append(IndentType.SPACES.getCar());
                 }
                 String fullTabString = fullTab.toString();
-                if ((newIndent.length() >= currentIndentType.getWidth()) && newIndent.substring(newIndent.length() - currentIndentType.getWidth()).equals(fullTabString)) {
+                if ((newIndent.length() >= currentIndentType.getWidth())
+                        && newIndent
+                                .substring(newIndent.length() - currentIndentType.getWidth())
+                                .equals(fullTabString)) {
                     int i = newIndent.indexOf(fullTabString);
-                    newIndent.replace(i, i + currentIndentType.getWidth(), currentIndentType.getCar().toString());
+                    newIndent.replace(
+                            i,
+                            i + currentIndentType.getWidth(),
+                            currentIndentType.getCar().toString());
                 }
                 break;
             default:

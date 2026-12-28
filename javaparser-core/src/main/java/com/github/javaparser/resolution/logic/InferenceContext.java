@@ -73,19 +73,25 @@ public class InferenceContext {
      * @param unknownTypeParameters the type parameters to infer
      * @param leastUpperBound the type to use when several arguments give different types to the same type parameter
      */
-    public InferenceContext(TypeSolver typeSolver, List<ResolvedTypeParameterDeclaration> unknownTypeParameters, Function<Set<ResolvedType>, ResolvedType> leastUpperBound) {
+    public InferenceContext(
+            TypeSolver typeSolver,
+            List<ResolvedTypeParameterDeclaration> unknownTypeParameters,
+            Function<Set<ResolvedType>, ResolvedType> leastUpperBound) {
         this.typeSolver = typeSolver;
         this.unknownTypeParameters = unknownTypeParameters;
         this.leastUpperBound = leastUpperBound;
     }
 
     private Optional<InferenceVariableType> findInferenceVariable(ResolvedTypeParameterDeclaration tp) {
-        return inferenceVariableTypes.stream().filter(variable -> tp.isSameAs(variable.getCorrespondingTp())).findFirst();
+        return inferenceVariableTypes.stream()
+                .filter(variable -> tp.isSameAs(variable.getCorrespondingTp()))
+                .findFirst();
     }
 
     private InferenceVariableType inferenceVariableTypeForTp(ResolvedTypeParameterDeclaration tp) {
         return findInferenceVariable(tp).orElseGet(() -> {
-            InferenceVariableType variable = new InferenceVariableType(nextInferenceVariableId++, typeSolver, leastUpperBound);
+            InferenceVariableType variable =
+                    new InferenceVariableType(nextInferenceVariableId++, typeSolver, leastUpperBound);
             variable.setCorrespondingTp(tp);
             inferenceVariableTypes.add(variable);
             return variable;
@@ -124,8 +130,10 @@ public class InferenceContext {
                 if (!known.hasBounds()) {
                     continue;
                 }
-                InferenceContext boundContext = new InferenceContext(typeSolver, Collections.singletonList(unknown), leastUpperBound);
-                for (ResolvedTypeParameterDeclaration.Bound bound : known.getCorrespondingTp().getBounds()) {
+                InferenceContext boundContext =
+                        new InferenceContext(typeSolver, Collections.singletonList(unknown), leastUpperBound);
+                for (ResolvedTypeParameterDeclaration.Bound bound :
+                        known.getCorrespondingTp().getBounds()) {
                     if (bound.isExtends() && bound.getType().isReferenceType()) {
                         try {
                             boundContext.addPair(bound.getType(), known.equivalentType());
@@ -134,7 +142,8 @@ public class InferenceContext {
                         }
                     }
                 }
-                boundContext.getInferredType(unknown).ifPresent(type -> inferenceVariableTypeForTp(unknown).addBound(BoundKind.EQUAL, type));
+                boundContext.getInferredType(unknown).ifPresent(type -> inferenceVariableTypeForTp(unknown)
+                        .addBound(BoundKind.EQUAL, type));
             }
         }
     }
@@ -143,7 +152,8 @@ public class InferenceContext {
      * Can the types that have been inferred be used in all the places that gave something to know about them?
      */
     public boolean isConsistent() {
-        return Stream.concat(inferenceVariableTypes.stream(), nestedVariables.stream()).allMatch(InferenceVariableType::isConsistent);
+        return Stream.concat(inferenceVariableTypes.stream(), nestedVariables.stream())
+                .allMatch(InferenceVariableType::isConsistent);
     }
 
     /**
@@ -196,7 +206,10 @@ public class InferenceContext {
         Collections.reverse(variables);
         variables.addAll(inferenceVariableTypes);
         for (InferenceVariableType variable : variables) {
-            if (variable.getCorrespondingTp() != null && !notFree.contains(variable) && !isSelfBounded(variable.getCorrespondingTp()) && variable.isFree()) {
+            if (variable.getCorrespondingTp() != null
+                    && !notFree.contains(variable)
+                    && !isSelfBounded(variable.getCorrespondingTp())
+                    && variable.isFree()) {
                 variable.registerEquivalentType(boundOf(variable.getCorrespondingTp()));
             }
         }
@@ -206,7 +219,8 @@ public class InferenceContext {
      * In {@code E extends Enum<E>} the bound is not a type without E, and javac keeps the type parameter.
      */
     private static boolean isSelfBounded(ResolvedTypeParameterDeclaration typeParameter) {
-        return typeParameter.getBounds().stream().anyMatch(bound -> bound.getType().mention(Collections.singletonList(typeParameter)));
+        return typeParameter.getBounds().stream()
+                .anyMatch(bound -> bound.getType().mention(Collections.singletonList(typeParameter)));
     }
 
     private ResolvedType boundOf(ResolvedTypeParameterDeclaration typeParameter) {
@@ -217,7 +231,9 @@ public class InferenceContext {
     }
 
     private static int numberOfBounds(List<InferenceVariableType> variables) {
-        return variables.stream().mapToInt(InferenceVariableType::numberOfBounds).sum();
+        return variables.stream()
+                .mapToInt(InferenceVariableType::numberOfBounds)
+                .sum();
     }
 
     static boolean mentionsInferenceVariables(ResolvedType type) {
@@ -225,12 +241,15 @@ public class InferenceContext {
             return true;
         }
         if (type.isReferenceType()) {
-            return type.asReferenceType().typeParametersValues().stream().anyMatch(InferenceContext::mentionsInferenceVariables);
+            return type.asReferenceType().typeParametersValues().stream()
+                    .anyMatch(InferenceContext::mentionsInferenceVariables);
         }
         if (type.isArray()) {
             return mentionsInferenceVariables(type.asArrayType().getComponentType());
         }
-        return type.isWildcard() && type.asWildcard().isBounded() && mentionsInferenceVariables(type.asWildcard().getBoundedType());
+        return type.isWildcard()
+                && type.asWildcard().isBounded()
+                && mentionsInferenceVariables(type.asWildcard().getBoundedType());
     }
 
     /**
@@ -252,7 +271,11 @@ public class InferenceContext {
      * @return the type that has been inferred for the type parameter, if anything is known about it
      */
     public Optional<ResolvedType> getInferredType(ResolvedTypeParameterDeclaration tp) {
-        return findInferenceVariable(tp).filter(InferenceVariableType::hasBounds).map(InferenceVariableType::equivalentType).filter(type -> !type.isTypeVariable() || !type.asTypeParameter().isSameAs(tp));
+        return findInferenceVariable(tp)
+                .filter(InferenceVariableType::hasBounds)
+                .map(InferenceVariableType::equivalentType)
+                .filter(type ->
+                        !type.isTypeVariable() || !type.asTypeParameter().isSameAs(tp));
     }
 
     /**
@@ -277,7 +300,8 @@ public class InferenceContext {
      * @param typeParameters the type parameters of the argument that are not known
      * @return the type with new inference variables inserted
      */
-    public ResolvedType withUnknownTypeParameters(ResolvedType actualType, List<ResolvedTypeParameterDeclaration> typeParameters) {
+    public ResolvedType withUnknownTypeParameters(
+            ResolvedType actualType, List<ResolvedTypeParameterDeclaration> typeParameters) {
         return newInferenceVariables(typeParameters).apply(actualType);
     }
 
@@ -287,7 +311,8 @@ public class InferenceContext {
     public TypeParameterSubstitution newInferenceVariables(List<ResolvedTypeParameterDeclaration> typeParameters) {
         TypeParameterSubstitution substitution = new TypeParameterSubstitution();
         for (ResolvedTypeParameterDeclaration typeParameter : typeParameters) {
-            InferenceVariableType variable = new InferenceVariableType(nextInferenceVariableId++, typeSolver, leastUpperBound);
+            InferenceVariableType variable =
+                    new InferenceVariableType(nextInferenceVariableId++, typeSolver, leastUpperBound);
             variable.setCorrespondingTp(typeParameter);
             nestedVariables.add(variable);
             substitution.add(typeParameter, variable);
@@ -298,7 +323,8 @@ public class InferenceContext {
     /**
      * Applies the transformation to the types that are inside the given one.
      */
-    private static ResolvedType transform(ResolvedType type, java.util.function.UnaryOperator<ResolvedType> transformation) {
+    private static ResolvedType transform(
+            ResolvedType type, java.util.function.UnaryOperator<ResolvedType> transformation) {
         if (type.isReferenceType()) {
             return type.asReferenceType().transformTypeParameters(transformation::apply);
         }
@@ -307,10 +333,13 @@ public class InferenceContext {
         }
         if (type.isWildcard() && type.asWildcard().isBounded()) {
             ResolvedType bound = transformation.apply(type.asWildcard().getBoundedType());
-            return type.asWildcard().isExtends() ? ResolvedWildcard.extendsBound(bound) : ResolvedWildcard.superBound(bound);
+            return type.asWildcard().isExtends()
+                    ? ResolvedWildcard.extendsBound(bound)
+                    : ResolvedWildcard.superBound(bound);
         }
         if (type.isConstraint()) {
-            return ResolvedLambdaConstraintType.bound(transformation.apply(type.asConstraintType().getBound()));
+            return ResolvedLambdaConstraintType.bound(
+                    transformation.apply(type.asConstraintType().getBound()));
         }
         return type;
     }
@@ -352,7 +381,8 @@ public class InferenceContext {
 
     private void addBound(InferenceVariableType variable, ResolvedType actualType, BoundKind kind) {
         if (actualType.isTypeVariable() && actualType.asTypeParameter().isSameAs(variable.getCorrespondingTp())) {
-            // Either the argument is a lambda whose type depends on the type to infer, or a method that calls itself with
+            // Either the argument is a lambda whose type depends on the type to infer, or a method that calls itself
+            // with
             // the same type
             markAsNotFree(variable);
             return;
@@ -378,7 +408,8 @@ public class InferenceContext {
         BoundKind kind = formalType.isExtends() ? BoundKind.LOWER : BoundKind.UPPER;
         if (!actualType.isWildcard()) {
             addBounds(formalType.getBoundedType(), actualType, kind);
-        } else if (actualType.asWildcard().isBounded() && actualType.asWildcard().isExtends() == formalType.isExtends()) {
+        } else if (actualType.asWildcard().isBounded()
+                && actualType.asWildcard().isExtends() == formalType.isExtends()) {
             addBounds(formalType.getBoundedType(), actualType.asWildcard().getBoundedType(), kind);
         }
     }
@@ -392,9 +423,11 @@ public class InferenceContext {
             }
         } else if (actualType.isTypeVariable()) {
             // The type arguments can be the ones of its bounds: T extends List<String> is a List<String>
-            for (ResolvedTypeParameterDeclaration.Bound bound : actualType.asTypeParameter().getBounds()) {
+            for (ResolvedTypeParameterDeclaration.Bound bound :
+                    actualType.asTypeParameter().getBounds()) {
                 if (bound.isExtends() && bound.getType().isReferenceType() && kind != BoundKind.UPPER) {
-                    asSuper(bound.getType().asReferenceType(), formalType).ifPresent(type -> addBoundsOfTypeArguments(formalType, type));
+                    asSuper(bound.getType().asReferenceType(), formalType)
+                            .ifPresent(type -> addBoundsOfTypeArguments(formalType, type));
                 }
             }
         } else if (actualType.isReferenceType()) {
@@ -428,12 +461,15 @@ public class InferenceContext {
      * @return the type seen as the given one, that is one of its ancestors: List&lt;String&gt; as Collection is
      * Collection&lt;String&gt;
      */
-    private static Optional<ResolvedReferenceType> asSuper(ResolvedReferenceType type, ResolvedReferenceType superType) {
+    private static Optional<ResolvedReferenceType> asSuper(
+            ResolvedReferenceType type, ResolvedReferenceType superType) {
         String qualifiedName = superType.getQualifiedName();
         if (type.getQualifiedName().equals(qualifiedName)) {
             return Optional.of(type);
         }
-        return type.getAllAncestors().stream().filter(ancestor -> ancestor.getQualifiedName().equals(qualifiedName)).findFirst();
+        return type.getAllAncestors().stream()
+                .filter(ancestor -> ancestor.getQualifiedName().equals(qualifiedName))
+                .findFirst();
     }
 
     private ResolvedType boxed(ResolvedType type) {

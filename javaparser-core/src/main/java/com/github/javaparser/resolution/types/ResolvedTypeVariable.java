@@ -51,13 +51,11 @@ public class ResolvedTypeVariable implements ResolvedType {
 
     @Override
     public boolean equals(Object o) {
-        if (this == o)
-            return true;
+        if (this == o) return true;
         if (o instanceof LazyType) {
             return equals(((LazyType) o).getType());
         }
-        if (o == null || getClass() != o.getClass())
-            return false;
+        if (o == null || getClass() != o.getClass()) return false;
         ResolvedTypeVariable that = (ResolvedTypeVariable) o;
         return typeParameter.isSameAs(that.typeParameter);
     }
@@ -73,7 +71,10 @@ public class ResolvedTypeVariable implements ResolvedType {
     }
 
     @Override
-    public ResolvedType replaceTypeVariables(ResolvedTypeParameterDeclaration tpToBeReplaced, ResolvedType replaced, Map<ResolvedTypeParameterDeclaration, ResolvedType> inferredTypes) {
+    public ResolvedType replaceTypeVariables(
+            ResolvedTypeParameterDeclaration tpToBeReplaced,
+            ResolvedType replaced,
+            Map<ResolvedTypeParameterDeclaration, ResolvedType> inferredTypes) {
         if (typeParameter.isSameAs(tpToBeReplaced)) {
             inferredTypes.put(this.asTypeParameter(), replaced);
             return replaced;
@@ -111,8 +112,17 @@ public class ResolvedTypeVariable implements ResolvedType {
         if (other.isTypeVariable()) {
             // if we want to compare something like @{code C extends Comparable<C>} with @{code K extends Comparable<K>}
             // we have to compare the type of the bound. For the moment we are focusing solely on the first type.
-            if (typeParameter.hasBound() && other.asTypeVariable().asTypeParameter().hasBound()) {
-                return typeParameter.getBounds().get(0).getType().isAssignableBy(other.asTypeVariable().asTypeParameter().getBounds().get(0).getType());
+            if (typeParameter.hasBound()
+                    && other.asTypeVariable().asTypeParameter().hasBound()) {
+                return typeParameter
+                        .getBounds()
+                        .get(0)
+                        .getType()
+                        .isAssignableBy(other.asTypeVariable()
+                                .asTypeParameter()
+                                .getBounds()
+                                .get(0)
+                                .getType());
             }
             return typeParameter.isSameAs(other.asTypeParameter());
         }

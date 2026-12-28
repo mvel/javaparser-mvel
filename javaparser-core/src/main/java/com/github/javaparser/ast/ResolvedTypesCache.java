@@ -181,7 +181,7 @@ public final class ResolvedTypesCache {
         }
 
         private Contextual get(ContextualKind kind) {
-            switch(kind) {
+            switch (kind) {
                 case CALLED_METHOD:
                     return calledMethod;
                 case METHOD:
@@ -192,7 +192,7 @@ public final class ResolvedTypesCache {
         }
 
         private void set(ContextualKind kind, Contextual contextual) {
-            switch(kind) {
+            switch (kind) {
                 case CALLED_METHOD:
                     calledMethod = contextual;
                     break;
@@ -476,12 +476,12 @@ public final class ResolvedTypesCache {
                 ? (Entry) resolved
                 : null;
         node.resolved = new Entry(
-                this,
-                versionBeforeResolution,
-                solveLambdas ? type : old != null ? old.typeWithLambdas : null,
-                solveLambdas ? old != null ? old.typeWithoutLambdas : null : type,
-                null,
-                old != null ? old.resolver : null)
+                        this,
+                        versionBeforeResolution,
+                        solveLambdas ? type : old != null ? old.typeWithLambdas : null,
+                        solveLambdas ? old != null ? old.typeWithoutLambdas : null : type,
+                        null,
+                        old != null ? old.resolver : null)
                 .withContextualOf(old);
     }
 
@@ -651,12 +651,12 @@ public final class ResolvedTypesCache {
         if (resolved instanceof Entry && ((Entry) resolved).resolver != resolver) {
             Entry entry = (Entry) resolved;
             node.resolved = new Entry(
-                    entry.owner,
-                    entry.version,
-                    entry.typeWithLambdas,
-                    entry.typeWithoutLambdas,
-                    entry.denotedType,
-                    resolver)
+                            entry.owner,
+                            entry.version,
+                            entry.typeWithLambdas,
+                            entry.typeWithoutLambdas,
+                            entry.denotedType,
+                            resolver)
                     .withContextualOf(entry);
             rememberResolver(node, resolver);
         }

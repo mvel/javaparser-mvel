@@ -161,7 +161,8 @@ public interface ResolvedTypeParameterDeclaration extends ResolvedTypeDeclaratio
      * Function and the one of Stream.map.
      */
     default boolean isSameAs(ResolvedTypeParameterDeclaration other) {
-        return this == other || getName().equals(other.getName()) && getContainerId().equals(other.getContainerId());
+        return this == other
+                || getName().equals(other.getName()) && getContainerId().equals(other.getContainerId());
     }
 
     /**
@@ -336,13 +337,10 @@ public interface ResolvedTypeParameterDeclaration extends ResolvedTypeDeclaratio
 
         @Override
         public boolean equals(Object o) {
-            if (this == o)
-                return true;
-            if (o == null || getClass() != o.getClass())
-                return false;
+            if (this == o) return true;
+            if (o == null || getClass() != o.getClass()) return false;
             Bound bound = (Bound) o;
-            if (extendsBound != bound.extendsBound)
-                return false;
+            if (extendsBound != bound.extendsBound) return false;
             return type != null ? type.equals(bound.type) : bound.type == null;
         }
 

@@ -592,7 +592,8 @@ class LambdaResolutionTest extends AbstractResolutionTest {
                 parametersIn("UnaryOperator<Supplier<String>> f = s -> () -> \"\" + use(s);"));
         assertEquals(
                 "x: java.lang.Integer, y: java.lang.Integer",
-                parametersIn("Supplier<UnaryOperator<Integer>> f = () -> x -> use(x); BinaryOperator<Integer> g = (x, y) -> use(y);"));
+                parametersIn(
+                        "Supplier<UnaryOperator<Integer>> f = () -> x -> use(x); BinaryOperator<Integer> g = (x, y) -> use(y);"));
         assertEquals("s: java.lang.String", parametersIn("List<String> l = null; l.replaceAll(s -> use(s) + \"\");"));
         assertEquals(
                 "a: java.lang.Integer, b: java.lang.Integer",

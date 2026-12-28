@@ -21,12 +21,15 @@
 
 package com.github.javaparser.printer;
 
-import com.github.javaparser.JavaParser;
-import com.github.javaparser.JavaParserAdapter;
-import com.github.javaparser.ParseProblemException;
-import com.github.javaparser.ParseResult;
-import com.github.javaparser.ParserConfiguration;
-import com.github.javaparser.StaticJavaParser;
+import static com.github.javaparser.ParseStart.COMPILATION_UNIT;
+import static com.github.javaparser.ParserConfiguration.LanguageLevel.JAVA_9;
+import static com.github.javaparser.Providers.provider;
+import static com.github.javaparser.StaticJavaParser.*;
+import static com.github.javaparser.utils.TestUtils.assertEqualsStringIgnoringEol;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.github.javaparser.*;
 import com.github.javaparser.ast.CompilationUnit;
 import com.github.javaparser.ast.body.ClassOrInterfaceDeclaration;
 import com.github.javaparser.ast.body.FieldDeclaration;
@@ -51,16 +54,6 @@ import com.github.javaparser.printer.configuration.imports.EclipseImportOrdering
 import com.github.javaparser.printer.configuration.imports.IntelliJImportOrderingStrategy;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
-
-import static com.github.javaparser.ParseStart.COMPILATION_UNIT;
-import static com.github.javaparser.ParserConfiguration.LanguageLevel.JAVA_9;
-import static com.github.javaparser.Providers.provider;
-import static com.github.javaparser.StaticJavaParser.parse;
-import static com.github.javaparser.StaticJavaParser.parseBodyDeclaration;
-import static com.github.javaparser.StaticJavaParser.parseStatement;
-import static com.github.javaparser.utils.TestUtils.assertEqualsStringIgnoringEol;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class DefaultPrettyPrinterTest {
 
@@ -752,7 +745,7 @@ class DefaultPrettyPrinterTest {
         BinaryExpr outer = new BinaryExpr(ternary, new NullLiteralExpr(), Operator.NOT_EQUALS);
 
         Printer printer = getDefaultPrinter();
-        String  result  = printer.print(outer);
+        String result = printer.print(outer);
         assertEquals("(a != null ? a.getName() : null) != null", result);
     }
 
@@ -764,12 +757,10 @@ class DefaultPrettyPrinterTest {
                 new BooleanLiteralExpr(false));
 
         BinaryExpr outer = new BinaryExpr(
-                new BinaryExpr(new NameExpr("x"), new NullLiteralExpr(), Operator.NOT_EQUALS),
-                ternary,
-                Operator.AND);
+                new BinaryExpr(new NameExpr("x"), new NullLiteralExpr(), Operator.NOT_EQUALS), ternary, Operator.AND);
 
         Printer printer = getDefaultPrinter();
-        String  result  = printer.print(outer);
+        String result = printer.print(outer);
         assertEquals("x != null && (y != null ? true : false)", result);
     }
 
@@ -781,7 +772,7 @@ class DefaultPrettyPrinterTest {
                 new NullLiteralExpr());
 
         Printer printer = getDefaultPrinter();
-        String  result  = printer.print(ternary);
+        String result = printer.print(ternary);
         assertEquals("a != null ? a : null", result);
     }
 }

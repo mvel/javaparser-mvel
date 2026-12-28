@@ -44,7 +44,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
-import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 
 class ReflectionInterfaceDeclarationTest extends AbstractSymbolResolutionTest {
@@ -114,9 +113,8 @@ class ReflectionInterfaceDeclarationTest extends AbstractSymbolResolutionTest {
 
         ResolvedTypeVariable typeVariable =
                 new ResolvedTypeVariable(list.getTypeParameters().get(0));
-        Set<String> ancestorNames = ancestors.stream()
-                .map(a -> a.getQualifiedName())
-                .collect(Collectors.toSet());
+        Set<String> ancestorNames =
+                ancestors.stream().map(a -> a.getQualifiedName()).collect(Collectors.toSet());
         assertTrue(ancestorNames.contains("java.util.Collection"));
         assertTrue(ancestorNames.contains("java.lang.Iterable"));
         if (Runtime.version().feature() >= 21) {
