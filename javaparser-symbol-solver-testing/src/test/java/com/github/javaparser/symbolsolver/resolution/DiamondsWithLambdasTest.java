@@ -54,7 +54,9 @@ class DiamondsWithLambdasTest {
     }
 
     private static String typeOf(CompilationUnit cu, String expression) {
-        return cu.findFirst(Expression.class, e -> e.toString().equals(expression))
+        return cu.findFirst(
+                        Expression.class,
+                        e -> e.toString().replace("\r\n", "\n").equals(expression))
                 .get()
                 .calculateResolvedType()
                 .describe()
