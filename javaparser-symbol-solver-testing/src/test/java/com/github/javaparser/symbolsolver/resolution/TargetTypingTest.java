@@ -23,6 +23,7 @@ package com.github.javaparser.symbolsolver.resolution;
 
 import static com.github.javaparser.symbolsolver.resolution.Probes.parse;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 import com.github.javaparser.ast.CompilationUnit;
 import com.github.javaparser.ast.body.MethodDeclaration;
@@ -32,6 +33,7 @@ import com.github.javaparser.ast.expr.Expression;
 import com.github.javaparser.ast.expr.MethodCallExpr;
 import com.github.javaparser.ast.expr.ObjectCreationExpr;
 import com.github.javaparser.ast.expr.StringLiteralExpr;
+import java.time.Duration;
 import org.junit.jupiter.api.Test;
 
 /** The type of the call of a generic method depends on where its result goes (JLS 15.12 and 18.5.2.1). */
@@ -238,6 +240,23 @@ class TargetTypingTest {
         assertTypeOfDiamond("ArrayList<String>", "new ArrayList<>(List.of())", body);
         assertType("List<ArrayList<String>>", "List.of(new ArrayList<>(List.of()))", body);
         assertTypeOfDiamond("ArrayList<List<String>>", "new ArrayList<>(List.of(new ArrayList<>(List.of())))", body);
+    }
+
+    /** The time does not multiply with each level. */
+    @Test
+    void manyNestedDiamondsAndCalls() {
+        String creation = "List.of(1)";
+        String call = "List.of(1)";
+        for (int i = 0; i < 20; i++) {
+            creation = "new ArrayList<>(" + creation + ")";
+            call = "List.copyOf(" + call + ")";
+        }
+        String outerCreation = creation;
+        String outerCall = call;
+        assertTimeoutPreemptively(Duration.ofSeconds(30), () -> {
+            assertTypeOfDiamond("ArrayList<Object>", outerCreation, "List<Object> l = " + outerCreation + ";");
+            assertType("List<Object>", outerCall, "List<Object> l = " + outerCall + ";");
+        });
     }
 
     @Test
