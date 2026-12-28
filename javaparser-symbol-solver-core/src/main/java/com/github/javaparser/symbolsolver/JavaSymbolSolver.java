@@ -40,6 +40,7 @@ import com.github.javaparser.resolution.model.SymbolReference;
 import com.github.javaparser.resolution.model.Value;
 import com.github.javaparser.resolution.types.ResolvedPrimitiveType;
 import com.github.javaparser.resolution.types.ResolvedType;
+import com.github.javaparser.symbolsolver.javaparsermodel.CallTypes;
 import com.github.javaparser.symbolsolver.javaparsermodel.JavaParserFacade;
 import com.github.javaparser.symbolsolver.javaparsermodel.JavaParserFactory;
 import com.github.javaparser.symbolsolver.javaparsermodel.declarations.*;
@@ -460,7 +461,7 @@ public class JavaSymbolSolver implements SymbolResolver {
 
     @Override
     public ResolvedType calculateType(Expression expression) {
-        return facade().getType(expression);
+        return CallTypes.withTarget(expression, facade().getType(expression), typeSolver);
     }
 
     @Override

@@ -151,6 +151,10 @@ public final class ResolvedTypesCache {
         private final SymbolResolver resolver;
         // See LastPlace, that is used for the nodes without an entry
         private Place lastPlace;
+        // By ContextualKind
+        private volatile Contextual calledMethod;
+        private volatile Contextual method;
+        private volatile Contextual methodWithTarget;
 
         private Entry(
                 ResolvedTypesCache owner,
@@ -165,6 +169,50 @@ public final class ResolvedTypesCache {
             this.typeWithoutLambdas = typeWithoutLambdas;
             this.denotedType = denotedType;
             this.resolver = resolver;
+        }
+
+        private Entry withContextualOf(Entry other) {
+            if (other != null) {
+                methodWithTarget = other.methodWithTarget;
+                calledMethod = other.calledMethod;
+                method = other.method;
+            }
+            return this;
+        }
+
+        private Contextual get(ContextualKind kind) {
+            switch(kind) {
+                case CALLED_METHOD:
+                    return calledMethod;
+                case METHOD:
+                    return method;
+                default:
+                    return methodWithTarget;
+            }
+        }
+
+        private void set(ContextualKind kind, Contextual contextual) {
+            switch(kind) {
+                case CALLED_METHOD:
+                    calledMethod = contextual;
+                    break;
+                case METHOD:
+                    method = contextual;
+                    break;
+                default:
+                    methodWithTarget = contextual;
+            }
+        }
+    }
+
+    /** Something that depends also on what is around the expression. It is valid until anything changes. */
+    private static final class Contextual {
+        private final Object value;
+        private final int modifications;
+
+        private Contextual(Object value, int modifications) {
+            this.value = value;
+            this.modifications = modifications;
         }
     }
 
@@ -253,6 +301,9 @@ public final class ResolvedTypesCache {
     // The version in which a declaration with the given name changed. It has only the ones after oldestValidVersion.
     private final Map<String, Integer> lastChanges = new ConcurrentHashMap<>();
     private static final int MAX_LAST_CHANGES = 10_000;
+
+    // How many times something changed, whatever it was
+    private final AtomicInteger modifications = new AtomicInteger();
 
     // How many times a node with something stored was detached
     private final AtomicInteger detachments = new AtomicInteger();
@@ -430,7 +481,8 @@ public final class ResolvedTypesCache {
                 solveLambdas ? type : old != null ? old.typeWithLambdas : null,
                 solveLambdas ? old != null ? old.typeWithoutLambdas : null : type,
                 null,
-                old != null ? old.resolver : null);
+                old != null ? old.resolver : null)
+                .withContextualOf(old);
     }
 
     /**
@@ -449,6 +501,59 @@ public final class ResolvedTypesCache {
     public void putDenotedType(Node node, ResolvedType type, int versionBeforeResolution) {
         own(node);
         node.resolved = new Entry(this, versionBeforeResolution, null, null, type, null);
+    }
+
+    /**
+     * What is stored for a call apart from its type.
+     */
+    public enum ContextualKind {
+
+        /** The declaration of the method */
+        CALLED_METHOD,
+        /** The method with the types that follow from the arguments */
+        METHOD,
+        /** The method with the types that follow from the place of the call */
+        METHOD_WITH_TARGET
+    }
+
+    /**
+     * @return a token to be passed to {@link #putContextual}, to be obtained before starting to compute the value.
+     */
+    public int modifications() {
+        examineChanges();
+        return modifications.get();
+    }
+
+    /**
+     * @return what was stored for an expression, if nothing changed in the meantime, or null.
+     */
+    public Object getContextual(ContextualKind kind, Node node) {
+        int current = modifications();
+        Entry entry = validEntry(node);
+        if (entry == null) {
+            return null;
+        }
+        Contextual contextual = entry.get(kind);
+        return contextual != null && contextual.modifications == current ? contextual.value : null;
+    }
+
+    /**
+     * Store something that depends also on what is around the expression, unlike its type.
+     *
+     * @param modificationsBefore the value of {@link #modifications()} before the computation of the value.
+     */
+    public void putContextual(ContextualKind kind, Node node, Object value, int modificationsBefore) {
+        int currentVersion = version();
+        if (modifications() != modificationsBefore) {
+            return;
+        }
+        Entry entry = validEntry(node);
+        if (entry == null) {
+            own(node);
+            entry = new Entry(this, currentVersion, null, null, null, null);
+            node.resolved = entry;
+        }
+        entry.set(kind, new Contextual(value, modificationsBefore));
     }
 
     /**
@@ -494,6 +599,7 @@ public final class ResolvedTypesCache {
         oldestValidVersion = newVersion;
         lastChanges.clear();
         version.set(newVersion);
+        modifications.incrementAndGet();
     }
 
     /**
@@ -507,6 +613,7 @@ public final class ResolvedTypesCache {
         int newVersion = version.get() + 1;
         names.forEach(name -> lastChanges.put(name, newVersion));
         version.set(newVersion);
+        modifications.incrementAndGet();
     }
 
     /**
@@ -549,7 +656,8 @@ public final class ResolvedTypesCache {
                     entry.typeWithLambdas,
                     entry.typeWithoutLambdas,
                     entry.denotedType,
-                    resolver);
+                    resolver)
+                    .withContextualOf(entry);
             rememberResolver(node, resolver);
         }
         return type;
@@ -940,6 +1048,7 @@ public final class ResolvedTypesCache {
             return;
         }
         synchronized (MARKS_LOCK) {
+            modifications.incrementAndGet();
             List<WeakReference<Node>> roots = changedRoots;
             changedRoots = new ArrayList<>();
             for (WeakReference<Node> reference : roots) {

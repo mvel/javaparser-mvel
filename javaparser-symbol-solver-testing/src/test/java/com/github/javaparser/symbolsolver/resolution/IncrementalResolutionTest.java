@@ -530,7 +530,10 @@ class IncrementalResolutionTest {
             + "   for (var q : l) { probe(q.length()); } { long a2 = x; probe(a2); } probe(f(a) > 0 ? a : x);"
             + "   probe(l.stream().map(e -> e.length() + x).findFirst()); Supplier<String> u = () -> { return c; };"
             + "   class L { int g() { return a; } } probe(new L().g()); switch (z) { case 1: probe(z); } return y; }"
-            + " void n(long y) { probe(y); probe(x); probe(z); var w = f(z); probe(w); probe(s()); } }";
+            + " void n(long y) { probe(y); probe(x); probe(z); var w = f(z); probe(w); probe(s()); }"
+            + " <T> List<T> h(T t) { return null; } <T> T k(T t) { return t; } <T> void p(List<T> l, T t) {}"
+            + " List<Object> o = h(z); List<Object> r(int a) { List<Object> t = k(h(a)); p(t, h(x)); p(h(a), y);"
+            + "   Supplier<List<Object>> u = () -> h(a); t = z > 0 ? h(y) : k(h(x)); return h(a); } }";
 
     private static final String[] EXPRESSIONS = {
         "1",
@@ -550,7 +553,9 @@ class IncrementalResolutionTest {
         "o",
         "null",
         "'c'",
-        "o instanceof Integer y ? y : null"
+        "o instanceof Integer y ? y : null",
+        "h(a)",
+        "k(h(z))"
     };
     private static final String[] STATEMENTS = {
         "int x = 0;",
@@ -725,7 +730,8 @@ class IncrementalResolutionTest {
             }
             case 5: {
                 VariableDeclarator variable = any(cu.findAll(VariableDeclarator.class), random);
-                String type = new String[] {"int", "String", "long", "Integer"}[random.nextInt(4)];
+                String type = new String[] {"int", "String", "long", "Integer", "List<Object>", "List<Integer>"}
+                        [random.nextInt(6)];
                 variable.setType(type);
                 return "set the type of " + variable.getNameAsString() + " to " + type;
             }

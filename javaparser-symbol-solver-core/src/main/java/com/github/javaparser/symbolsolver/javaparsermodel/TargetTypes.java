@@ -199,7 +199,7 @@ public final class TargetTypes {
      * What the functional method returns for the type arguments of the type, e.g. String for Supplier&lt;String&gt;. An
      * argument with a wildcard stands for its bound (JLS 9.9).
      */
-    private static Optional<ResolvedType> returnedByFunctionalMethod(ResolvedType functionalInterface) {
+    static Optional<ResolvedType> returnedByFunctionalMethod(ResolvedType functionalInterface) {
         return FunctionalInterfaceLogic.getParametrizedFunctionalMethod(functionalInterface)
                 .map(MethodUsage::returnType)
                 .map(type -> type.isWildcard() && type.asWildcard().isBounded()

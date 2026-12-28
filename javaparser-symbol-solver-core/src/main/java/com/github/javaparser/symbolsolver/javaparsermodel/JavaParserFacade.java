@@ -476,6 +476,48 @@ public class JavaParserFacade {
     }
 
     /**
+     * The method that is called, with the types that follow from the arguments and also from the place where the call is.
+     */
+    MethodUsage solveMethodWithTarget(MethodCallExpr call) {
+        return contextual(
+                ResolvedTypesCache.ContextualKind.METHOD_WITH_TARGET,
+                call,
+                () -> CallTypes.withTarget(call, solveMethodWithoutTarget(call), typeSolver));
+    }
+
+    /**
+     * The method with the types that follow from the arguments only.
+     */
+    MethodUsage solveMethodWithoutTarget(MethodCallExpr call) {
+        return contextual(ResolvedTypesCache.ContextualKind.METHOD, call, () -> solveMethodAsUsage(call));
+    }
+
+    /**
+     * The declaration of the method that is called. It is meant for the calls with many arguments, as each of them asks
+     * for it.
+     */
+    ResolvedMethodDeclaration calledMethod(MethodCallExpr call) {
+        MethodUsage method = (MethodUsage) resolvedTypes.getContextual(ResolvedTypesCache.ContextualKind.METHOD, call);
+        if (method != null) {
+            return method.getDeclaration();
+        }
+        return contextual(ResolvedTypesCache.ContextualKind.CALLED_METHOD, call, () -> solve(call, false)
+                .getCorrespondingDeclaration());
+    }
+
+    @SuppressWarnings("unchecked")
+    private <T> T contextual(ResolvedTypesCache.ContextualKind kind, MethodCallExpr call, Supplier<T> compute) {
+        Object known = resolvedTypes.getContextual(kind, call);
+        if (known != null) {
+            return (T) known;
+        }
+        int modifications = resolvedTypes.modifications();
+        T value = compute.get();
+        resolvedTypes.putContextual(kind, call, value, modifications);
+        return value;
+    }
+
+    /**
      * Search a name from the given context, unless the outcome is already known. It is meant to be used by the contexts
      * to continue a search in their parent: this way the search stops at the first block, or type declaration, that was
      * already asked for the same name.

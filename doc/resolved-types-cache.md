@@ -50,6 +50,9 @@ type is asked, and only what depends on the change is discarded:
 
 The Javadoc of `ResolvedTypesCache` has the details.
 
+The type of a call can depend also on where its result goes. That part is stored apart, and is discarded when anything changes:
+the call itself does not have to be resolved again, only what the place adds to it. See [the target type](#the-target-type).
+
 **Bugs that are fixed.** The audit that came with this change also corrects the scope of names, the types of expressions,
 the choice of overloaded methods, the inference of generic methods and the lookup of types. Each has tests.
 
@@ -215,7 +218,7 @@ The same comparison with `9f5b5a9` ("before"), for these corrections together ("
 Four of the 5 expressions of Guava are only written in another way: what is read from an `Entry<K, ? extends Collection<V>>` is
 now a `Collection<V>`, that is what it can be used as, instead of `? extends Collection<V>`. The other one is a regression:
 `Maps.valuePredicateOnEntries(equalTo(obj))` in `StandardTable:656` has `Object` instead of `V` among its type arguments. The
-right one follows from the type that the result is assigned to, which the solver does not consider.
+right one follows from the type that the result is assigned to, which is now considered: see [the target type](#the-target-type).
 
 The types that five existing tests expect are changed: a diamond has its type arguments (3 tests), a `Consumer<? super T>` is
 now a `Consumer<? super Integer>`, and an expression of type `? extends Node` is a `Node`.
@@ -228,6 +231,28 @@ similar programs already were.
 noise of the measure, or less: the visit of the method of 441 lines goes from 308 ms before, to 44 ms after, to 22 ms now. The
 machine was slower than for the tables above, so that only the numbers of the same run can be compared.
 
+### The target type
+
+`List<Object> l = List.of("a")` is right in Java because the type of the call depends on where its result goes. The solver now
+considers it, for a call whose result is assigned, returned or passed to another method. A target that does not fit the
+arguments is ignored: `List.of("a")` is still a `List<String>` if it is assigned to a `List<Integer>`. Overloaded methods are
+chosen as before.
+
+Compared with the version before this change, over all the expressions of the three projects:
+
+| | JavaParser | | commons-lang3 3.17.0 | | Guava 33.6.0 | |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| | without | with | without | with | without | with |
+| Same type as javac | 129,999 | 130,942 | 52,174 | 52,210 | 109,953 | 110,284 |
+| Other type arguments | 4,766 | 3,840 | 1,129 | 1,094 | 5,260 | 4,932 |
+| **Better** | | 944 | | 36 | | 331 |
+| **Worse** | | **0** | | **0** | | **0** |
+
+It takes more time in two cases, measured when the JVM is warm: about 1.3 times as long for streams with lambdas whose result is
+collected, and 2 to 8 times as long for a call with 50 to 1,000 arguments that are other generic calls, if each of them is edited
+and then asked for its type (74 ms for 100 arguments, 2.2 s for 1,000). Without edits such a call takes as long as before. The
+other scenarios of the benchmark do not change beyond the noise.
+
 ### Edits compared with a fresh resolution
 
 `IncrementalResolutionTest` and `DeclarationChangesTest` change an AST at random, resolve some types between the changes, and
@@ -236,7 +261,8 @@ compare all of them with the ones of the same code parsed again. The build runs 
 
 Later, 2 of 3,400 other sequences of `IncrementalResolutionTest` were not. In one of them a class was visible outside of the
 block that declares it, which was wrong also without a cache. In the other one a `var` was used in its own initializer, which is
-not valid Java. Both are corrected, and 3,600 new sequences were successful.
+not valid Java. Both are corrected, and 3,600 new sequences were successful. The code that is edited now also has generic calls
+whose type depends on their place, and 1,500 more sequences were successful with it.
 
 Each rule of the table of [what is discarded](#what-changes) was also broken on purpose, to check that at least one test fails.
 
@@ -246,7 +272,8 @@ Each rule of the table of [what is discarded](#what-changes) was also broken on 
   has not been reviewed in full by another person.
 - **Changes that bypass the setters** are not noticed. Moving or replacing a node with the API of JavaParser is.
 - These bugs existed before, and remain:
-  - the type that the result of a call is assigned to is not considered, as in `StandardTable:656` above;
+  - arguments that are generic calls are not inferred together if nothing gives a target to the call that contains them, as in
+    `var l = Arrays.asList(List.of(), List.of(1))`;
   - a type parameter that only the body of a lambda determines can remain unknown, e.g. in `f(x -> 1)`;
   - `call.setArgument(0, new EnclosedExpr(x))`, where `x` is the current argument, leaves `x` without a parent.
 

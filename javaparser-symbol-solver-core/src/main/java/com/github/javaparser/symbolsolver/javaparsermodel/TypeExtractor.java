@@ -429,7 +429,8 @@ public class TypeExtractor extends DefaultVisitorAdapter {
     public ResolvedType visit(MethodCallExpr node, Boolean solveLambdas) {
         Log.trace("getType on method call %s", () -> node);
         // first solve the method
-        MethodUsage ref = facade.solveMethodAsUsage(node);
+        // The types of the lambdas are known only in the first case, and the result is needed again for the target type
+        MethodUsage ref = solveLambdas ? facade.solveMethodWithoutTarget(node) : facade.solveMethodAsUsage(node);
         Log.trace("getType on method call %s resolved to %s", () -> node, () -> ref);
         Log.trace("getType on method call %s return type is %s", () -> node, ref::returnType);
         ResolvedType returnType = ref.returnType();

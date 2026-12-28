@@ -33,6 +33,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.BiConsumer;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -163,6 +164,60 @@ public class InferenceVariableType implements ResolvedType {
      * @param visiting the inference variables that are being resolved, as they can depend on each other
      */
     ResolvedType equivalentType(Set<InferenceVariableType> visiting) {
+        return equivalentType(resolvedBounds(visiting));
+    }
+
+    int numberOfBounds() {
+        return bounds.values().stream().mapToInt(Set::size).sum();
+    }
+
+    /**
+     * Calls the consumer with the pairs of bounds such that the first one is a supertype of the second one, if that says
+     * something about other inference variables.
+     */
+    void forEachDependentPair(BiConsumer<ResolvedType, ResolvedType> consumer) {
+        Set<InferenceVariableType> same = new LinkedHashSet<>();
+        addEqualVariables(same, new HashSet<>());
+        List<ResolvedType> superTypes = boundsOf(same, BoundKind.EQUAL, BoundKind.UPPER);
+        if (superTypes.isEmpty()) {
+            return;
+        }
+        for (ResolvedType type : boundsOf(same, BoundKind.EQUAL, BoundKind.LOWER)) {
+            boolean isDependent = InferenceContext.mentionsInferenceVariables(type);
+            for (ResolvedType superType : superTypes) {
+                if (superType != type && (isDependent || InferenceContext.mentionsInferenceVariables(superType))) {
+                    consumer.accept(superType, type);
+                }
+            }
+        }
+    }
+
+    private static List<ResolvedType> boundsOf(Set<InferenceVariableType> variables, BoundKind... kinds) {
+        return variables.stream().flatMap(variable -> Arrays.stream(kinds).flatMap(kind -> variable.bounds.get(kind).stream())).filter(type -> !variables.contains(type)).distinct().collect(Collectors.toList());
+    }
+
+    /**
+     * @return false if the inferred type is not one that all the bounds allow
+     */
+    boolean isConsistent() {
+        if (!hasBounds()) {
+            return true;
+        }
+        Map<BoundKind, Set<ResolvedType>> resolvedBounds = resolvedBounds(new HashSet<>());
+        ResolvedType type = equivalentType(resolvedBounds);
+        return resolvedBounds.get(BoundKind.EQUAL).stream().allMatch(type::equals) && resolvedBounds.get(BoundKind.LOWER).stream().allMatch(lower -> isSubtype(lower, type)) && resolvedBounds.get(BoundKind.UPPER).stream().allMatch(upper -> isSubtype(type, upper));
+    }
+
+    private static boolean isSubtype(ResolvedType type, ResolvedType superType) {
+        // A boxed type is not a subtype of another one, although its values can be assigned in some cases
+        return type.equals(superType) || superType.isReferenceType() && superType.asReferenceType().isJavaLangObject() || superType.isAssignableBy(type);
+    }
+
+    /**
+     * @return the bounds of this inference variable and of the ones that are the same type, without other inference
+     * variables
+     */
+    private Map<BoundKind, Set<ResolvedType>> resolvedBounds(Set<InferenceVariableType> visiting) {
         Set<InferenceVariableType> added = new LinkedHashSet<>();
         addEqualVariables(added, visiting);
         visiting.addAll(added);
@@ -182,7 +237,7 @@ public class InferenceVariableType implements ResolvedType {
             resolvedBounds.put(kind, resolvedTypes);
         }
         visiting.removeAll(added);
-        return equivalentType(resolvedBounds);
+        return resolvedBounds;
     }
 
     /**

@@ -22,6 +22,7 @@
 package com.github.javaparser.symbolsolver.resolution.typeinference;
 
 import com.github.javaparser.ast.expr.Expression;
+import com.github.javaparser.ast.expr.MethodCallExpr;
 import com.github.javaparser.ast.expr.ObjectCreationExpr;
 import com.github.javaparser.resolution.MethodUsage;
 import com.github.javaparser.resolution.TypeSolver;
@@ -36,8 +37,10 @@ import com.github.javaparser.resolution.model.SymbolReference;
 import com.github.javaparser.resolution.model.typesystem.ReferenceTypeImpl;
 import com.github.javaparser.resolution.types.ResolvedType;
 import com.github.javaparser.resolution.types.ResolvedTypeVariable;
+import com.github.javaparser.resolution.types.parametrization.ResolvedTypeParametersMap;
 import com.github.javaparser.resolution.types.parametrization.TypeParameterSubstitution;
 import com.github.javaparser.symbolsolver.javaparsermodel.JavaParserFacade;
+import com.github.javaparser.utils.Pair;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -90,6 +93,65 @@ public final class MethodInference {
             }
         }
         return new MethodUsage(method).replaceTypeParameters(substitution);
+    }
+
+    /**
+     * Infers the type parameters of a method that is called considering also where its result goes (JLS 18.5.2.1), as in
+     * {@code List<Object> list = Arrays.asList("")}, that would be a {@code List<String>} without knowing it.
+     *
+     * @param method the method with the types that follow from its arguments
+     * @param targetType the type of what the result is assigned to
+     * @return nothing if the target type does not fit the arguments
+     */
+    public static Optional<MethodUsage> inferWithTarget(
+            MethodUsage method,
+            List<ResolvedType> argumentTypes,
+            List<Expression> arguments,
+            ResolvedType targetType,
+            TypeSolver typeSolver) {
+        ResolvedMethodDeclaration declaration = method.getDeclaration();
+        List<ResolvedTypeParameterDeclaration> typeParameters = declaration.getTypeParameters();
+        InferenceContext context = of(typeParameters, typeSolver);
+        UnaryOperator<ResolvedType> withInferenceVariables =
+                type -> method.typeParametersMap().replaceAll(context.addSingle(type));
+        addArguments(
+                context,
+                declaration,
+                typeParameters,
+                withInferenceVariables,
+                argumentTypes,
+                arguments,
+                true,
+                typeSolver);
+        // What is not known from the types of the arguments comes from the method references
+        List<ResolvedTypeParameterDeclaration> knownOtherwise = typeParameters.stream()
+                .filter(typeParameter -> !context.getInferredType(typeParameter).isPresent())
+                .filter(typeParameter -> method.typeParametersMap()
+                        .getValueBySignature(typeParameter.getQualifiedName())
+                        .isPresent())
+                .collect(Collectors.toList());
+        context.addActualType(targetType, withInferenceVariables.apply(declaration.getReturnType()));
+        context.incorporate();
+        if (!context.isConsistent()) {
+            return Optional.empty();
+        }
+        TypeParameterSubstitution substitution = new TypeParameterSubstitution();
+        for (ResolvedTypeParameterDeclaration typeParameter : typeParameters) {
+            Optional<ResolvedType> inferredType = context.getInferredType(typeParameter);
+            Optional<ResolvedType> previousType =
+                    method.typeParametersMap().getValueBySignature(typeParameter.getQualifiedName());
+            if (inferredType.isPresent()
+                    && knownOtherwise.contains(typeParameter)
+                    && !inferredType.get().isAssignableBy(previousType.get())) {
+                return Optional.empty();
+            }
+            (inferredType.isPresent() ? inferredType : previousType)
+                    .ifPresent(type -> substitution.add(typeParameter, type));
+        }
+        MethodUsage unknown = new MethodUsage(declaration);
+        ResolvedTypeParametersMap.Builder ofTheScope = method.typeParametersMap().toBuilder();
+        substitution.getValues().forEach(value -> ofTheScope.setValue(value.a, value.b));
+        return Optional.of(unknown.replaceTypeParameters(ofTheScope.build().toSubstitution()));
     }
 
     /**
@@ -150,6 +212,7 @@ public final class MethodInference {
                 formalType -> typeArguments.apply(context.addSingle(formalType)),
                 argumentTypes,
                 arguments,
+                false,
                 typeSolver);
         context.inferFromDeclaredBounds();
         return context;
@@ -157,6 +220,7 @@ public final class MethodInference {
 
     /**
      * @param withInferenceVariables replaces the type parameters in the types of the parameters
+     * @param withCalls true to infer also the type parameters of the calls among the arguments
      */
     private static void addArguments(
             InferenceContext context,
@@ -165,6 +229,7 @@ public final class MethodInference {
             UnaryOperator<ResolvedType> withInferenceVariables,
             List<ResolvedType> argumentTypes,
             List<Expression> arguments,
+            boolean withCalls,
             TypeSolver typeSolver) {
         int params = method.getNumberOfParams();
         for (int i = 0; i < argumentTypes.size(); i++) {
@@ -178,7 +243,8 @@ public final class MethodInference {
                 continue;
             }
             if (i < arguments.size()) {
-                argumentType = typeOfArgument(context, arguments.get(i), argumentType, typeSolver);
+                argumentType =
+                        typeOfArgument(context, arguments.get(i), argumentType, formalType, withCalls, typeSolver);
             }
             if (formalType.isReferenceType()
                     && argumentType.isReferenceType()
@@ -194,7 +260,12 @@ public final class MethodInference {
      * What an argument leaves open is inferred together with the call that it is passed to.
      */
     private static ResolvedType typeOfArgument(
-            InferenceContext context, Expression argument, ResolvedType argumentType, TypeSolver typeSolver) {
+            InferenceContext context,
+            Expression argument,
+            ResolvedType argumentType,
+            ResolvedType declaredType,
+            boolean withCalls,
+            TypeSolver typeSolver) {
         Expression expression = argument;
         while (expression.isEnclosedExpr()) {
             expression = expression.asEnclosedExpr().getInner();
@@ -208,17 +279,95 @@ public final class MethodInference {
             SymbolReference<ResolvedConstructorDeclaration> constructor =
                     JavaParserFacade.get(typeSolver).solve(creation);
             if (constructor.isSolved()) {
-                return typeOfDiamond(context, creation, constructor.getCorrespondingDeclaration(), typeSolver);
+                return typeOfDiamond(
+                        context, creation, constructor.getCorrespondingDeclaration(), withCalls, typeSolver);
+            }
+        }
+        if (withCalls && expression.isMethodCallExpr() && isAffectedByParameter(declaredType, argumentType)) {
+            MethodCallExpr call = expression.asMethodCallExpr();
+            MethodUsage method = JavaParserFacade.get(typeSolver).solveMethodAsUsage(call);
+            if (isInferred(call, method)) {
+                return typeOfCall(context, call, method, typeSolver);
             }
         }
         return context.withUnknownTypeParameters(
                 argumentType, UndeterminedTypeParameters.of(argument, argumentType, typeSolver));
     }
 
+    /**
+     * Can the type of a call depend on the parameter that it is passed to? It cannot if the parameter only gives upper
+     * bounds to types that are already known, as an Entry&lt;String, Integer&gt; that is passed to an
+     * Entry&lt;? extends K, ? extends V&gt;.
+     */
+    public static boolean isAffectedByParameter(ResolvedType declaredType, ResolvedType argumentType) {
+        if (!mentionsTypes(argumentType)) {
+            return false;
+        }
+        if (!declaredType.isReferenceType() || !argumentType.isReferenceType()) {
+            return true;
+        }
+        List<ResolvedType> parameters = declaredType.asReferenceType().typeParametersValues();
+        return parameters.isEmpty()
+                || !parameters.stream()
+                        .allMatch(type -> type.isWildcard()
+                                && (!type.asWildcard().isBounded()
+                                        || type.asWildcard().isExtends()))
+                || !argumentType.asReferenceType().typeParametersValues().stream()
+                        .allMatch(type -> type.isReferenceType() && !mentionsTypes(type));
+    }
+
+    private static boolean mentionsTypes(ResolvedType type) {
+        return type.isTypeVariable()
+                || type.isReferenceType()
+                        && !type.asReferenceType().typeParametersValues().isEmpty()
+                || type.isArray() && mentionsTypes(type.asArrayType().getComponentType());
+    }
+
+    /**
+     * Does the type of the call depend on the inference of the type parameters of the method?
+     */
+    public static boolean isInferred(MethodCallExpr call, MethodUsage method) {
+        List<ResolvedTypeParameterDeclaration> typeParameters =
+                method.getDeclaration().getTypeParameters();
+        return !call.getTypeArguments().isPresent()
+                && !typeParameters.isEmpty()
+                && method.getDeclaration().getReturnType().mention(typeParameters);
+    }
+
+    private static ResolvedType typeOfCall(
+            InferenceContext context, MethodCallExpr call, MethodUsage method, TypeSolver typeSolver) {
+        ResolvedMethodDeclaration declaration = method.getDeclaration();
+        List<ResolvedTypeParameterDeclaration> typeParameters = declaration.getTypeParameters();
+        TypeParameterSubstitution inferenceVariables = context.newInferenceVariables(typeParameters);
+        UnaryOperator<ResolvedType> withInferenceVariables =
+                type -> method.typeParametersMap().replaceAll(inferenceVariables.apply(type));
+        List<ResolvedType> argumentTypes = call.getArguments().stream()
+                .map(argument -> JavaParserFacade.get(typeSolver).getType(argument, false))
+                .collect(Collectors.toList());
+        addArguments(
+                context,
+                declaration,
+                typeParameters,
+                withInferenceVariables,
+                argumentTypes,
+                call.getArguments(),
+                true,
+                typeSolver);
+        for (Pair<ResolvedTypeParameterDeclaration, ResolvedType> variable : inferenceVariables.getValues()) {
+            // It can come from a method reference
+            method.typeParametersMap()
+                    .getValueBySignature(variable.a.getQualifiedName())
+                    .filter(type -> context.resolve(variable.b).isTypeVariable())
+                    .ifPresent(type -> context.addActualType(variable.b, type));
+        }
+        return withInferenceVariables.apply(declaration.getReturnType());
+    }
+
     private static ResolvedType typeOfDiamond(
             InferenceContext context,
             ObjectCreationExpr creation,
             ResolvedConstructorDeclaration constructor,
+            boolean withCalls,
             TypeSolver typeSolver) {
         List<ResolvedTypeParameterDeclaration> typeParameters = typeParametersOfDiamond(constructor);
         TypeParameterSubstitution inferenceVariables = context.newInferenceVariables(typeParameters);
@@ -232,6 +381,7 @@ public final class MethodInference {
                 inferenceVariables::apply,
                 argumentTypes,
                 creation.getArguments(),
+                withCalls,
                 typeSolver);
         return inferenceVariables.apply(ReferenceTypeImpl.undeterminedParameters(constructor.declaringType()));
     }

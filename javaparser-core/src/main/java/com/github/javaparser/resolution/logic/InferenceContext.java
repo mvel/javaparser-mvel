@@ -29,6 +29,7 @@ import com.github.javaparser.resolution.types.*;
 import com.github.javaparser.resolution.types.parametrization.TypeParameterSubstitution;
 import java.util.*;
 import java.util.function.Function;
+import java.util.stream.Stream;
 
 /**
  * Infers the types of some type parameters, usually the ones of a generic method that is called, by comparing the formal
@@ -51,6 +52,11 @@ public class InferenceContext {
     private final Function<Set<ResolvedType>, ResolvedType> leastUpperBound;
 
     private final List<InferenceVariableType> inferenceVariableTypes = new ArrayList<>();
+
+    /**
+     * The ones of the type parameters of the arguments.
+     */
+    private final List<InferenceVariableType> nestedVariables = new ArrayList<>();
 
     private int nextInferenceVariableId = 0;
 
@@ -132,6 +138,49 @@ public class InferenceContext {
     }
 
     /**
+     * Can the types that have been inferred be used in all the places that gave something to know about them?
+     */
+    public boolean isConsistent() {
+        return Stream.concat(inferenceVariableTypes.stream(), nestedVariables.stream()).allMatch(InferenceVariableType::isConsistent);
+    }
+
+    /**
+     * What is assigned to an inference variable goes also where the value of that type goes: if a List&lt;E&gt; is passed
+     * to a T that has to be a List&lt;Object&gt;, then E is Object (JLS 18.3).
+     */
+    public void incorporate() {
+        List<InferenceVariableType> variables = new ArrayList<>(inferenceVariableTypes);
+        variables.addAll(nestedVariables);
+        int previous = -1;
+        int current = numberOfBounds(variables);
+        // Each step adds only parts of the known types, hence it ends
+        while (current != previous) {
+            for (InferenceVariableType variable : variables) {
+                variable.forEachDependentPair((superType, type) -> addBounds(superType, type, BoundKind.LOWER));
+            }
+            previous = current;
+            current = numberOfBounds(variables);
+        }
+    }
+
+    private static int numberOfBounds(List<InferenceVariableType> variables) {
+        return variables.stream().mapToInt(InferenceVariableType::numberOfBounds).sum();
+    }
+
+    static boolean mentionsInferenceVariables(ResolvedType type) {
+        if (type instanceof InferenceVariableType) {
+            return true;
+        }
+        if (type.isReferenceType()) {
+            return type.asReferenceType().typeParametersValues().stream().anyMatch(InferenceContext::mentionsInferenceVariables);
+        }
+        if (type.isArray()) {
+            return mentionsInferenceVariables(type.asArrayType().getComponentType());
+        }
+        return type.isWildcard() && type.asWildcard().isBounded() && mentionsInferenceVariables(type.asWildcard().getBoundedType());
+    }
+
+    /**
      * @return the type with the inference variables inserted
      */
     public ResolvedType addSingle(ResolvedType type) {
@@ -187,6 +236,7 @@ public class InferenceContext {
         for (ResolvedTypeParameterDeclaration typeParameter : typeParameters) {
             InferenceVariableType variable = new InferenceVariableType(nextInferenceVariableId++, typeSolver, leastUpperBound);
             variable.setCorrespondingTp(typeParameter);
+            nestedVariables.add(variable);
             substitution.add(typeParameter, variable);
         }
         return substitution;

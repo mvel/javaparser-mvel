@@ -130,8 +130,12 @@ public class ResolvedTypeParametersMap {
     }
 
     public ResolvedType replaceAll(ResolvedType type) {
+        return toSubstitution().apply(type);
+    }
+
+    public TypeParameterSubstitution toSubstitution() {
         TypeParameterSubstitution substitution = new TypeParameterSubstitution();
         nameToDeclaration.forEach((name, typeParameter) -> substitution.add(typeParameter, nameToValue.get(name)));
-        return substitution.apply(type);
+        return substitution;
     }
 }
