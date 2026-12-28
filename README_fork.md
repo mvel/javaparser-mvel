@@ -13,19 +13,7 @@ What this fork offers to them:
 - `setFactory` of `CloneVisitor`, `EqualsVisitor` and `HashCodeVisitor`, to replace them by visitors that know such nodes
 - the `protected` constructors of the metamodel classes and of `SourcePrinter`
 
-The code generators (`javaparser-core-generators`, `javaparser-core-metamodel-generator`) know the nodes of JavaParser only. Other changes in generated files are made by hand and have to be ported when rebasing onto a newer JavaParser release.
-
-## `patches/` directory
-
-`patches/` contains the MVEL diffs as of javaparser 3.25.5 (the previous base of this fork) for the following hand-written files:
-
-- `ConcreteSyntaxModel.java`
-- `DefaultPrettyPrinterVisitor.java`
-- `PrettyPrintVisitor.java`
-- `TypeExtractor.java`
-- `DefaultVisitorAdapter.java`
-
-They are kept for reference only. **Do not apply them**: they do not apply to the current code base, and their changes have already been ported manually.
+The code generators (`javaparser-core-generators`, `javaparser-core-metamodel-generator`) know the nodes of JavaParser only. CI runs them and the formatter (`.github/workflows/formatting_check.yml`), and fails if they change a file. This keeps the difference to JavaParser small: only what is meant to be different.
 
 ## CI on JDK 21
 

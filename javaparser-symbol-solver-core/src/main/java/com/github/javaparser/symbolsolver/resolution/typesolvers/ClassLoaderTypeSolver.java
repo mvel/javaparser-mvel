@@ -152,7 +152,8 @@ public class ClassLoaderTypeSolver implements TypeSolver {
      * This class loader may not see the whole JDK, e.g. if its parent is the bootstrap class loader.
      */
     private static boolean isMissingInJdk(String name) {
-        ClassLoader jdk = ClassLoader.getPlatformClassLoader();
+        // The platform class loader, or the one of the extensions in Java 8
+        ClassLoader jdk = ClassLoader.getSystemClassLoader().getParent();
         // The name of a nested class can be qualified by dots
         StringBuilder className = new StringBuilder(name);
         while (true) {

@@ -132,17 +132,15 @@ public class NodeMetaModelGenerator extends AbstractGenerator {
                         typeAnalysis.isSelfType)));
         annotateGenerated(classMMConstructor);
 
-        // Protected constructor for subclass extension (needed by MVEL/DRL metamodels)
-        {
-            classMetaModelJavaFile.addImport(Node.class);
-            BodyDeclaration<?> bodyDeclaration = parseBodyDeclaration(f(
-                    "protected %s(Optional<%s> superNodeMetaModel, Class<? extends Node> type, String name, String packageName, boolean isAbstract, boolean hasWildcard) {"
-                            + "super(superNodeMetaModel, type, name, packageName, isAbstract, hasWildcard);"
-                            + " }",
-                    className, MetaModelGenerator.BASE_NODE_META_MODEL));
-            annotateGenerated(bodyDeclaration);
-            nodeMetaModelClass.addMember(bodyDeclaration);
-        }
+        // Protected constructor, also for the metamodels of nodes that other projects add
+        classMetaModelJavaFile.addImport(Node.class);
+        BodyDeclaration<?> bodyDeclaration = parseBodyDeclaration(f(
+                "protected %s(Optional<%s> superNodeMetaModel, Class<? extends Node> type, String name, String packageName, boolean isAbstract, boolean hasWildcard) {"
+                        + "super(superNodeMetaModel, type, name, packageName, isAbstract, hasWildcard);"
+                        + " }",
+                className, MetaModelGenerator.BASE_NODE_META_MODEL));
+        annotateGenerated(bodyDeclaration);
+        nodeMetaModelClass.addMember(bodyDeclaration);
 
         // Fields, sorted by name.
         final List<Field> fields = new ArrayList<>(Arrays.asList(nodeClass.getDeclaredFields()));

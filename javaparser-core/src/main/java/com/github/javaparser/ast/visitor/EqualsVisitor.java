@@ -32,6 +32,7 @@ import com.github.javaparser.ast.stmt.*;
 import com.github.javaparser.ast.type.*;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Supplier;
 
 /**
  * A visitor that calculates deep node equality by comparing all properties and child nodes of the node.
@@ -40,12 +41,9 @@ import java.util.Optional;
  */
 public class EqualsVisitor implements GenericVisitor<Boolean, Visitable> {
 
-    private static java.util.function.Supplier<EqualsVisitor> factory = EqualsVisitor::new;
-
     private static volatile EqualsVisitor SINGLETON = new EqualsVisitor();
 
-    public static void setFactory(java.util.function.Supplier<EqualsVisitor> factory) {
-        EqualsVisitor.factory = factory;
+    public static void setFactory(Supplier<EqualsVisitor> factory) {
         SINGLETON = factory.get();
     }
 

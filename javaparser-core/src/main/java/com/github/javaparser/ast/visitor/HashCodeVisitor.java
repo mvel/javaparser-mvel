@@ -30,6 +30,7 @@ import com.github.javaparser.ast.expr.*;
 import com.github.javaparser.ast.modules.*;
 import com.github.javaparser.ast.stmt.*;
 import com.github.javaparser.ast.type.*;
+import java.util.function.Supplier;
 
 /**
  * A visitor that calculates a deep hash code for a node by using the hash codes of all its properties,
@@ -37,12 +38,9 @@ import com.github.javaparser.ast.type.*;
  */
 public class HashCodeVisitor implements GenericVisitor<Integer, Void> {
 
-    private static java.util.function.Supplier<HashCodeVisitor> factory = HashCodeVisitor::new;
-
     private static volatile HashCodeVisitor SINGLETON = new HashCodeVisitor();
 
-    public static void setFactory(java.util.function.Supplier<HashCodeVisitor> factory) {
-        HashCodeVisitor.factory = factory;
+    public static void setFactory(Supplier<HashCodeVisitor> factory) {
         SINGLETON = factory.get();
     }
 

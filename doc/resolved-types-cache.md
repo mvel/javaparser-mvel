@@ -18,7 +18,7 @@ have [their own numbers](#the-corrections-that-followed), and are **not** part o
 In short:
 
 - **Speed.** Resolving the type of every node of a method of 441 lines while visiting it is 8–9 times faster, and about 3.5
-  times faster if the visitor also replaces nodes, as a transpiler such as MVEL does. The gain grows with the length of the
+  times faster if the visitor also replaces nodes, as a transpiler does. The gain grows with the length of the
   method. Resolving 60 source files of this project once is 1.35 times faster.
 - **Memory.** Type solvers and ASTs with lambdas are no longer kept in memory forever.
 - **What is slower.** Rewriting an expression with 100 operands (1.7–1.9 times), rewriting a chain of 100 `var` (1.1–1.2

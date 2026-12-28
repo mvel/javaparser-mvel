@@ -19,7 +19,7 @@
     <name>javaparser-parent</name>
     <url>https://github.com/mvel/javaparser-mvel</url>
     <inceptionYear>2007</inceptionYear>
-    <description>Java Parser and Abstract Syntax Tree for Java with MVEL AST nodes</description>
+    <description>Java Parser and Abstract Syntax Tree for Java</description>
 
     <licenses>
         <license>

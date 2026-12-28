@@ -186,8 +186,10 @@ public abstract class Node
     @InternalProperty
     private ArrayList<Node> childNodes = new ArrayList<>(0);
 
+    /**
+     * It is null if there is none, that is the case of almost all the nodes.
+     */
     @InternalProperty
-    // null if there is none, that is the case of almost all the nodes
     private ArrayList<Comment> orphanComments;
 
     @InternalProperty
@@ -196,8 +198,10 @@ public abstract class Node
     @OptionalProperty
     private Comment comment;
 
+    /**
+     * It is null if there is none, that is the case of almost all the nodes.
+     */
     @InternalProperty
-    // null if there is none, that is the case of almost all the nodes
     private ArrayList<AstObserver> observers;
 
     @InternalProperty

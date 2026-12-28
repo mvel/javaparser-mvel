@@ -29,7 +29,7 @@ import com.github.javaparser.printer.configuration.DefaultPrinterConfiguration;
 import com.github.javaparser.printer.configuration.PrinterConfiguration;
 import org.junit.jupiter.api.Test;
 
-/** MVEL maps the lines that it prints to those of its source with a printer of its own, in a package of its own. */
+/** A project can map the lines that it prints to those of its source with a printer in a package of its own. */
 class SourcePrinterExtensionTest {
 
     private static class CountingPrinter extends SourcePrinter {

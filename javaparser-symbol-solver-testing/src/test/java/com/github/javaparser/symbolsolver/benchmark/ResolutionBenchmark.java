@@ -203,7 +203,7 @@ public class ResolutionBenchmark {
     }
 
     /**
-     * It does what the rewriter of MVEL does: starting from the innermost nodes, the types of the operands decide what
+     * It does what the rewriter of a transpiler does: starting from the innermost nodes, the types of the operands decide what
      * an expression is replaced with, and which of them are converted.
      */
     private static class Rewriter {

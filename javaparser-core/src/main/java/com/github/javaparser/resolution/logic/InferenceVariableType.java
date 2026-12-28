@@ -52,6 +52,7 @@ public class InferenceVariableType implements ResolvedType {
      * How the type to infer is related to another one.
      */
     enum BoundKind {
+
         /**
          * It is that type, e.g. T when a List&lt;String&gt; is passed to a List&lt;T&gt;.
          */

@@ -87,6 +87,8 @@ public abstract class AbstractTypeDeclaration implements ResolvedReferenceTypeDe
      * @return whether the given class is a record.
      */
     public static boolean isRecordType(Class<?> clazz) {
-        return clazz.isRecord();
+        // Class.isRecord requires Java 16
+        Class<?> superclass = clazz.getSuperclass();
+        return superclass != null && "java.lang.Record".equals(superclass.getName());
     }
 }

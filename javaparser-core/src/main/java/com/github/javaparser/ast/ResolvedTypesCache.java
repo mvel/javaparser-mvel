@@ -128,7 +128,9 @@ import java.util.concurrent.atomic.AtomicInteger;
  */
 public final class ResolvedTypesCache {
 
-    /** The kinds of searches that go from a node to its ancestors. */
+    /**
+     * The kinds of searches that go from a node to its ancestors.
+     */
     public enum Lookup {
         SYMBOL,
         VALUE,
@@ -140,20 +142,30 @@ public final class ResolvedTypesCache {
      * resolved by another thread.
      */
     private static final class Entry {
+
         private final ResolvedTypesCache owner;
+
         // Updated when the changes made in the meantime turn out to be irrelevant
         private volatile int version;
+
         private final ResolvedType typeWithLambdas;
+
         private final ResolvedType typeWithoutLambdas;
+
         // The type that is denoted by the expression, if it is the name of a type and not of a variable
         private final ResolvedType denotedType;
+
         // The resolver of the compilation unit of the node, if it is known
         private final SymbolResolver resolver;
+
         // See LastPlace, that is used for the nodes without an entry
         private Place lastPlace;
+
         // By ContextualKind
         private volatile Contextual calledMethod;
+
         private volatile Contextual method;
+
         private volatile Contextual methodWithTarget;
 
         private Entry(
@@ -205,9 +217,13 @@ public final class ResolvedTypesCache {
         }
     }
 
-    /** Something that depends also on what is around the expression. It is valid until anything changes. */
+    /**
+     * Something that depends also on what is around the expression. It is valid until anything changes.
+     */
     private static final class Contextual {
+
         private final Object value;
+
         private final int modifications;
 
         private Contextual(Object value, int modifications) {
@@ -223,8 +239,11 @@ public final class ResolvedTypesCache {
      */
     private static final class Place {}
 
-    /** The place that a node was taken out of. */
+    /**
+     * The place that a node was taken out of.
+     */
     private static final class LastPlace {
+
         private final Place place;
 
         private LastPlace(Place place) {
@@ -232,11 +251,17 @@ public final class ResolvedTypesCache {
         }
     }
 
-    /** The outcomes of the searches that reached a block or a type declaration. */
+    /**
+     * The outcomes of the searches that reached a block or a type declaration.
+     */
     private static final class Lookups {
+
         private final ResolvedTypesCache owner;
+
         private volatile int version;
+
         private final Map<Lookup, Map<String, Object>> results = new EnumMap<>(Lookup.class);
+
         private volatile KnownResolver resolver;
 
         private Lookups(ResolvedTypesCache owner, int version) {
@@ -253,7 +278,9 @@ public final class ResolvedTypesCache {
             results.computeIfAbsent(kind, key -> new HashMap<>(4)).put(name, result);
         }
 
-        /** Forget the names that changed since the version of this object. */
+        /**
+         * Forget the names that changed since the version of this object.
+         */
         private synchronized void update(int newVersion) {
             int oldVersion = version;
             for (Map<String, Object> resultsByName : results.values()) {
@@ -278,9 +305,13 @@ public final class ResolvedTypesCache {
         }
     }
 
-    /** The resolver of the compilation unit that contains a node. It is valid until something is detached. */
+    /**
+     * The resolver of the compilation unit that contains a node. It is valid until something is detached.
+     */
     private static final class KnownResolver {
+
         private final SymbolResolver resolver;
+
         private final int detachments;
 
         private KnownResolver(SymbolResolver resolver, int detachments) {
@@ -300,6 +331,7 @@ public final class ResolvedTypesCache {
 
     // The version in which a declaration with the given name changed. It has only the ones after oldestValidVersion.
     private final Map<String, Integer> lastChanges = new ConcurrentHashMap<>();
+
     private static final int MAX_LAST_CHANGES = 10_000;
 
     // How many times something changed, whatever it was
@@ -310,6 +342,7 @@ public final class ResolvedTypesCache {
 
     // The roots of the ASTs having marks that were not examined yet
     private List<WeakReference<Node>> changedRoots = new ArrayList<>();
+
     private volatile boolean changed;
 
     // An AST can be shared among symbol solvers used by different threads
@@ -508,11 +541,17 @@ public final class ResolvedTypesCache {
      */
     public enum ContextualKind {
 
-        /** The declaration of the method */
+        /**
+         * The declaration of the method
+         */
         CALLED_METHOD,
-        /** The method with the types that follow from the arguments */
+        /**
+         * The method with the types that follow from the arguments
+         */
         METHOD,
-        /** The method with the types that follow from the place of the call */
+        /**
+         * The method with the types that follow from the place of the call
+         */
         METHOD_WITH_TARGET
     }
 
@@ -721,7 +760,6 @@ public final class ResolvedTypesCache {
     }
 
     // ---- which nodes have something to be discarded
-
     /*
      * Node.owner is the cache whose results are stored in the node or in its descendants, if any. Invariant: if it is a
      * given cache, then the owner of all the ancestors is either the same or SEVERAL, and the cache is among the
@@ -787,24 +825,39 @@ public final class ResolvedTypesCache {
     }
 
     // ---- marking the changes
-
     // The flags in Node.changes. These ones concern the node itself.
     private static final int CHANGED = 1;
-    /** The variables or the types in scope outside of the node are changed. */
+
+    /**
+     * The variables or the types in scope outside of the node are changed.
+     */
     private static final int SCOPE = 2;
-    /** There are statements added or removed. It matters because they can prevent a statement from completing. */
+
+    /**
+     * There are statements added or removed. It matters because they can prevent a statement from completing.
+     */
     private static final int STATEMENTS = 4;
-    /** The node is in another position. */
+
+    /**
+     * The node is in another position.
+     */
     private static final int MOVED = 8;
 
-    /** The members of a type, or the imports, are changed: which ones is stored in the compilation unit. */
+    /**
+     * The members of a type, or the imports, are changed: which ones is stored in the compilation unit.
+     */
     private static final int MEMBERS = 64;
 
     private static final int MARKS = CHANGED | SCOPE | STATEMENTS | MOVED | MEMBERS;
 
-    /** There are marks in the node or in its descendants. Invariant: if it is set, it is set for all the ancestors. */
+    /**
+     * There are marks in the node or in its descendants. Invariant: if it is set, it is set for all the ancestors.
+     */
     private static final int BELOW = 16;
-    /** The same, about the marks having SCOPE or STATEMENTS. */
+
+    /**
+     * The same, about the marks having SCOPE or STATEMENTS.
+     */
     private static final int SCOPE_BELOW = 32;
 
     private static void mark(Node node, int marks) {
@@ -987,7 +1040,7 @@ public final class ResolvedTypesCache {
     }
 
     /**
-     * The setters of many nodes of MVEL do not notify that they replace a child. For the ones that do notify it, this
+     * The setters of nodes that other projects add may not notify that they replace a child. For the ones that do notify it, this
      * leaves the same marks again. The nodes with a part that nothing else depends on, see {@link #isIndependentPart},
      * are excluded because they always notify, and it is not known here which part the child was.
      */
@@ -1042,7 +1095,6 @@ public final class ResolvedTypesCache {
     }
 
     // ---- examining the changes
-
     private void examineChanges() {
         if (!changed) {
             return;
@@ -1098,7 +1150,9 @@ public final class ResolvedTypesCache {
         }
     }
 
-    /** The ancestor contains something that comes from another place. */
+    /**
+     * The ancestor contains something that comes from another place.
+     */
     private static void setLastPlaceOfAncestor(Node ancestor) {
         if (ancestor.resolved instanceof Entry || ancestor.resolved instanceof LastPlace) {
             setLastPlace(ancestor, null);
@@ -1189,7 +1243,6 @@ public final class ResolvedTypesCache {
             child = current;
             current = parent;
         }
-
         if (current instanceof CompilationUnit) {
             if (affected instanceof AnnotationExpr && !(affected.parentOrNull() instanceof TypeDeclaration)) {
                 // Nothing depends on an annotation, except for the one that declares a functional interface
@@ -1336,12 +1389,12 @@ public final class ResolvedTypesCache {
     }
 
     // ---- the changes of the declarations
-
     /**
      * The members and the imports that changed. The types that depend on them are recognized by name, see
      * {@link #unitOf(Node)}.
      */
     static final class ChangedDeclarations {
+
         /**
          * It is not the name of anything. It stands for the abstract method of a functional interface, that lambda
          * expressions and method references depend on without naming it.
@@ -1349,7 +1402,9 @@ public final class ResolvedTypesCache {
         private static final String FUNCTIONAL_METHOD = "->";
 
         private boolean isEverythingAffected;
+
         private final Set<String> members = new HashSet<>();
+
         private final Set<String> imports = new HashSet<>();
 
         private void addAll(ChangedDeclarations other) {
@@ -1571,7 +1626,6 @@ public final class ResolvedTypesCache {
     }
 
     // ---- what depends on what
-
     /**
      * Is the property a part of a declaration which nothing outside of it depends on?
      */

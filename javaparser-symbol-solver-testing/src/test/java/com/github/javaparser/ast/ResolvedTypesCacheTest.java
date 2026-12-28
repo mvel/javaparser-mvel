@@ -464,7 +464,7 @@ class ResolvedTypesCacheTest {
         assertEquals(Arrays.asList("int", "java.lang.String"), seen);
     }
 
-    /** A node as those that MVEL adds: its setter does not notify the change, but attaches and detaches the child. */
+    /** A node as those that other projects add: its setter does not notify the change, but attaches and detaches the child. */
     private static class SilentExpr extends Expression {
 
         private Expression inner;
