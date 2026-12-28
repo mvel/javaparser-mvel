@@ -58,7 +58,10 @@ public class SourcePrinter {
         this(configuration.getIndentation(), configuration.getEndOfLineCharacter());
     }
 
-    SourcePrinter(final PrinterConfiguration configuration) {
+    /**
+     * For printers in other packages that note what is printed where.
+     */
+    protected SourcePrinter(final PrinterConfiguration configuration) {
         this(configuration.get(new DefaultConfigurationOption(ConfigOption.INDENTATION)).get().asValue(), configuration.get(new DefaultConfigurationOption(ConfigOption.END_OF_LINE_CHARACTER)).get().asString());
     }
 
