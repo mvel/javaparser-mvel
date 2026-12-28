@@ -518,6 +518,31 @@ class IncrementalResolutionTest {
         assertEquals("java.lang.String", name.calculateResolvedType().describe());
     }
 
+    /** It is not valid, and its types do not depend on the expression that is resolved first. */
+    @Test
+    void aVarThatUsesItselfHasNoType() {
+        String code = "import java.util.*; class A { void m() { var z = new ArrayList<>(z.of()); z.get(0); } }";
+        for (String first : new String[] {"z", "z.of()", "new ArrayList<>(z.of())", "z.get(0)"}) {
+            CompilationUnit cu = parse(code);
+            for (Expression expression :
+                    cu.findAll(Expression.class, e -> e.toString().equals(first))) {
+                try {
+                    expression.calculateResolvedType();
+                } catch (RuntimeException e) {
+                    // It cannot be resolved
+                }
+            }
+            assertEquals(resolveAll(parse(code)), resolveAll(cu), first);
+        }
+        // A member with the same name is not the variable
+        CompilationUnit cu =
+                parse("class A { void m() { var z = new Object() { int z; int f() { return z; } }; probe(z); }"
+                        + " void probe(Object o) {} }");
+        assertEquals(
+                "int", cu.findAll(NameExpr.class).get(0).calculateResolvedType().describe());
+        cu.findAll(NameExpr.class).get(1).calculateResolvedType();
+    }
+
     // ---- random edits
 
     private static final String CODE = "import java.util.*; import java.util.function.*;"
