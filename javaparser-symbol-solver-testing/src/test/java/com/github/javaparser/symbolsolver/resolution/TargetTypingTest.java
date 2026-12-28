@@ -45,6 +45,8 @@ class TargetTypingTest {
                 + " static <T> Predicate<T> equalTo(T t) { return null; }"
                 + " boolean removeIf(Predicate<? super Map.Entry<String, V>> p) { return true; }"
                 + " static <T> void add(List<T> l, T t) {} void supply(Supplier<List<Object>> s) {}"
+                + " static <R> Optional<R> supplyIt(Supplier<R> s) { return null; }"
+                + " static <C extends Comparable> Comparator<C> natural() { return null; }"
                 + " static <T> Optional<T> first(Function<String, Optional<T>> f) { return null; }"
                 + " void takeAll(List<Object>... l) {} void take(List<Object> l) {} void take(String s) {}"
                 + " List<Object> m(Object o, boolean b) { " + body + " } }");
@@ -141,6 +143,59 @@ class TargetTypingTest {
         body = "List<Object> l = Stream.of(1).collect(Collectors.toList());";
         assertType("List<Object>", "Stream.of(1).collect(Collectors.toList())", body);
         assertType("stream.Collector<Object, ?, List<Object>>", "Collectors.toList()", body);
+    }
+
+    /** A type parameter that nothing gives a type to is its own bound (JLS 18.4). */
+    @Test
+    void whatNothingDetermines() {
+        assertType("List<Object>", "List.of()", "var l = List.of();");
+        assertType("List<Object>", "List.of()", "Object l = List.of();");
+        assertType("Object", "List.of().get(0)", "var x = List.of().get(0);");
+        assertType("Comparator<Comparable>", "natural()", "var c = natural();");
+        assertType(
+                "List<List<Object>>",
+                "Arrays.asList(List.of(), List.of())",
+                "var l = Arrays.asList(List.of(), List.of());");
+        assertType("List<Object>", "id(List.of())", "var l = id(List.of());");
+        assertType("Optional<Integer>", "supplyIt(() -> 1)", "var o = supplyIt(() -> 1);");
+    }
+
+    @Test
+    void whatNothingDeterminesAmongSeveralArguments() {
+        String[] calls = {"Arrays.asList(List.of(), List.of(1))", "Arrays.asList(List.of(1), List.of())"};
+        for (String call : calls) {
+            String body = "var l = " + call + ";";
+            assertType("List<List<?>>", call, body);
+            assertType("List<Object>", "List.of()", body);
+            assertType("List<Integer>", "List.of(1)", body);
+        }
+    }
+
+    @Test
+    void useOfAVariableWhoseInitializerDeterminesNothing() {
+        assertType("Object", "l.get(0)", "var l = List.of(); l.get(0);");
+        assertType("List<?>", "l.get(1)", "var l = Arrays.asList(List.of(), List.of(1)); l.get(1);");
+        CompilationUnit cu = body("var l = List.of(); l.get(0);");
+        assertEquals("Object", typeOf(cu, "l.get(0)"));
+        cu.findFirst(MethodCallExpr.class, c -> c.toString().equals("List.of()"))
+                .get()
+                .addArgument(new StringLiteralExpr("a"));
+        assertEquals("String", typeOf(cu, "l.get(0)"));
+    }
+
+    @Test
+    void aTargetThatIsNotKnownIsNotReplacedByAGuess() {
+        assertType("List<E>", "List.of()", "List<Object> l = new ArrayList<>(List.of());");
+    }
+
+    @Test
+    void aGenericMethodThatCallsItself() {
+        assertType("List<X>", "f(t)", "class L { <X> List<X> f(X t) { var l = f(t); return f(t); } }");
+    }
+
+    @Test
+    void theTypeParameterOfTheEnclosingMethodIsAType() {
+        assertType("List<X>", "List.of(t)", "class L { <X> void f(X t) { var l = List.of(t); } }");
     }
 
     @Test

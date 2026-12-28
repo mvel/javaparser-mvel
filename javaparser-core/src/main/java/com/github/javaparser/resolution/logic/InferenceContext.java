@@ -58,6 +58,8 @@ public class InferenceContext {
      */
     private final List<InferenceVariableType> nestedVariables = new ArrayList<>();
 
+    private final List<InferenceVariableType> notFree = new ArrayList<>();
+
     private int nextInferenceVariableId = 0;
 
     /**
@@ -161,6 +163,57 @@ public class InferenceContext {
             previous = current;
             current = numberOfBounds(variables);
         }
+    }
+
+    /**
+     * Something says what the type is, although it is not a bound: what a lambda returns, which is not considered here, or
+     * the type parameter itself, in a method that calls itself.
+     */
+    public void markAsNotFree(ResolvedType type) {
+        if (type instanceof InferenceVariableType) {
+            notFree.add((InferenceVariableType) type);
+        } else if (type.isReferenceType()) {
+            type.asReferenceType().typeParametersValues().forEach(this::markAsNotFree);
+        } else if (type.isArray()) {
+            markAsNotFree(type.asArrayType().getComponentType());
+        } else if (type.isWildcard() && type.asWildcard().isBounded()) {
+            markAsNotFree(type.asWildcard().getBoundedType());
+        }
+    }
+
+    /**
+     * A type parameter that nothing gives a type to is its own bound, usually Object (JLS 18.4). The ones of the
+     * arguments come first, because the type of the call can depend on them: the elements of asList(List.of(), List.of(1))
+     * are a List&lt;Object&gt; and a List&lt;Integer&gt;.
+     */
+    public void determineFreeVariables() {
+        if (unknownTypeParameters != null) {
+            // The ones that no argument mentions do not have a variable yet
+            unknownTypeParameters.forEach(this::inferenceVariableTypeForTp);
+        }
+        List<InferenceVariableType> variables = new ArrayList<>(nestedVariables);
+        // The arguments of the arguments were added last
+        Collections.reverse(variables);
+        variables.addAll(inferenceVariableTypes);
+        for (InferenceVariableType variable : variables) {
+            if (variable.getCorrespondingTp() != null && !notFree.contains(variable) && !isSelfBounded(variable.getCorrespondingTp()) && variable.isFree()) {
+                variable.registerEquivalentType(boundOf(variable.getCorrespondingTp()));
+            }
+        }
+    }
+
+    /**
+     * In {@code E extends Enum<E>} the bound is not a type without E, and javac keeps the type parameter.
+     */
+    private static boolean isSelfBounded(ResolvedTypeParameterDeclaration typeParameter) {
+        return typeParameter.getBounds().stream().anyMatch(bound -> bound.getType().mention(Collections.singletonList(typeParameter)));
+    }
+
+    private ResolvedType boundOf(ResolvedTypeParameterDeclaration typeParameter) {
+        if (typeParameter.getBounds().isEmpty()) {
+            return new ReferenceTypeImpl(typeSolver.getSolvedJavaLangObject());
+        }
+        return new ResolvedTypeVariable(typeParameter).erasure();
     }
 
     private static int numberOfBounds(List<InferenceVariableType> variables) {
@@ -301,6 +354,7 @@ public class InferenceContext {
         if (actualType.isTypeVariable() && actualType.asTypeParameter().isSameAs(variable.getCorrespondingTp())) {
             // Either the argument is a lambda whose type depends on the type to infer, or a method that calls itself with
             // the same type
+            markAsNotFree(variable);
             return;
         }
         if (actualType.isPrimitive()) {

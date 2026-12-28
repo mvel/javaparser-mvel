@@ -100,7 +100,8 @@ public final class MethodInference {
      * {@code List<Object> list = Arrays.asList("")}, that would be a {@code List<String>} without knowing it.
      *
      * @param method the method with the types that follow from its arguments
-     * @param targetType the type of what the result is assigned to
+     * @param targetType the type of what the result is assigned to, or null if it is not known. What remains free in the
+     *                   arguments, or in the result, gets a type anyway, as in {@code var list = List.of()}.
      * @return nothing if the target type does not fit the arguments
      */
     public static Optional<MethodUsage> inferWithTarget(
@@ -130,8 +131,14 @@ public final class MethodInference {
                         .getValueBySignature(typeParameter.getQualifiedName())
                         .isPresent())
                 .collect(Collectors.toList());
-        context.addActualType(targetType, withInferenceVariables.apply(declaration.getReturnType()));
+        if (targetType != null) {
+            context.addActualType(targetType, withInferenceVariables.apply(declaration.getReturnType()));
+        }
         context.incorporate();
+        for (ResolvedTypeParameterDeclaration typeParameter : knownOtherwise) {
+            context.markAsNotFree(context.addSingle(new ResolvedTypeVariable(typeParameter)));
+        }
+        context.determineFreeVariables();
         if (!context.isConsistent()) {
             return Optional.empty();
         }
@@ -242,6 +249,9 @@ public final class MethodInference {
             if (!formalType.mention(typeParameters)) {
                 continue;
             }
+            if (i < arguments.size() && withCalls && hasFunction(arguments.get(i))) {
+                context.markAsNotFree(withInferenceVariables.apply(formalType));
+            }
             if (i < arguments.size()) {
                 argumentType =
                         typeOfArgument(context, arguments.get(i), argumentType, formalType, withCalls, typeSolver);
@@ -290,8 +300,32 @@ public final class MethodInference {
                 return typeOfCall(context, call, method, typeSolver);
             }
         }
-        return context.withUnknownTypeParameters(
+        ResolvedType type = context.withUnknownTypeParameters(
                 argumentType, UndeterminedTypeParameters.of(argument, argumentType, typeSolver));
+        if (withCalls
+                && argument.findFirst(Expression.class, MethodInference::isFunction)
+                        .isPresent()) {
+            context.markAsNotFree(type);
+        }
+        return type;
+    }
+
+    private static boolean isFunction(Expression expression) {
+        return expression.isLambdaExpr() || expression.isMethodReferenceExpr();
+    }
+
+    /**
+     * Is the argument, or one of its possible values, a lambda or a method reference?
+     */
+    private static boolean hasFunction(Expression argument) {
+        if (argument.isEnclosedExpr()) {
+            return hasFunction(argument.asEnclosedExpr().getInner());
+        }
+        if (argument.isConditionalExpr()) {
+            return hasFunction(argument.asConditionalExpr().getThenExpr())
+                    || hasFunction(argument.asConditionalExpr().getElseExpr());
+        }
+        return isFunction(argument);
     }
 
     /**

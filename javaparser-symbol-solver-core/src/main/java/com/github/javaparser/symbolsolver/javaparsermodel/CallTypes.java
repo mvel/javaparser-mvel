@@ -24,6 +24,7 @@ package com.github.javaparser.symbolsolver.javaparsermodel;
 import com.github.javaparser.ast.Node;
 import com.github.javaparser.ast.NodeList;
 import com.github.javaparser.ast.body.MethodDeclaration;
+import com.github.javaparser.ast.body.VariableDeclarator;
 import com.github.javaparser.ast.expr.AssignExpr;
 import com.github.javaparser.ast.expr.BinaryExpr;
 import com.github.javaparser.ast.expr.CastExpr;
@@ -76,11 +77,14 @@ public final class CallTypes {
         while (inner instanceof EnclosedExpr) {
             inner = ((EnclosedExpr) inner).getInner();
         }
-        if (!(inner instanceof MethodCallExpr) || !hasTypeArguments(type) || !canHaveTarget(inner)) {
+        if (!(inner instanceof MethodCallExpr) || !hasTypeArguments(type)) {
             return type;
         }
         MethodCallExpr call = (MethodCallExpr) inner;
         try {
+            if (!canHaveTarget(call) && !isOpen(call, type, typeSolver)) {
+                return type;
+            }
             ResolvedType returnType =
                     JavaParserFacade.get(typeSolver).solveMethodWithTarget(call).returnType();
             return returnType.isWildcard() ? type : returnType;
@@ -88,6 +92,28 @@ public final class CallTypes {
             // Something around the call cannot be resolved, but the call can
             return type;
         }
+    }
+
+    private static boolean hasNoTarget(Expression call) {
+        Node parent = call.getParentNode().orElse(null);
+        while (parent instanceof EnclosedExpr || parent instanceof ConditionalExpr) {
+            parent = parent.getParentNode().orElse(null);
+        }
+        return !canHaveTarget(call)
+                || parent instanceof CastExpr
+                || parent instanceof VariableDeclarator
+                        && ((VariableDeclarator) parent).getType().isVarType();
+    }
+
+    /**
+     * Is there a type parameter without a type, as in {@code List.of()}, in the call or in one of its arguments?
+     */
+    private static boolean isOpen(MethodCallExpr call, ResolvedType type, TypeSolver typeSolver) {
+        return !isKnown(type, call)
+                || call.getArguments().stream()
+                        .filter(argument -> argument.isMethodCallExpr() || argument.isEnclosedExpr())
+                        .anyMatch(argument ->
+                                !isKnown(JavaParserFacade.get(typeSolver).getType(argument, false), call));
     }
 
     /**
@@ -130,15 +156,21 @@ public final class CallTypes {
         }
         Optional<ResolvedType> targetType =
                 targetType(call, method.returnType(), typeSolver).filter(type -> isKnown(type, call));
-        if (!targetType.isPresent()) {
+        // A target that is not known does not mean that there is none
+        boolean isOpen = (targetType.isPresent() || hasNoTarget(call)) && isOpen(call, method.returnType(), typeSolver);
+        if (!targetType.isPresent() && !isOpen) {
             return method;
         }
         JavaParserFacade facade = JavaParserFacade.get(typeSolver);
         List<ResolvedType> argumentTypes = call.getArguments().stream()
                 .map(argument -> facade.getType(argument, false))
                 .collect(Collectors.toList());
-        return MethodInference.inferWithTarget(method, argumentTypes, call.getArguments(), targetType.get(), typeSolver)
-                .orElse(method);
+        Optional<MethodUsage> result = targetType.flatMap(
+                type -> MethodInference.inferWithTarget(method, argumentTypes, call.getArguments(), type, typeSolver));
+        if (!result.isPresent() && isOpen) {
+            result = MethodInference.inferWithTarget(method, argumentTypes, call.getArguments(), null, typeSolver);
+        }
+        return result.orElse(method);
     }
 
     private static Optional<ResolvedType> targetType(Expression call, ResolvedType type, TypeSolver typeSolver) {

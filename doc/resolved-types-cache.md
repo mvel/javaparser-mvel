@@ -253,6 +253,14 @@ collected, and 2 to 8 times as long for a call with 50 to 1,000 arguments that a
 and then asked for its type (74 ms for 100 arguments, 2.2 s for 1,000). Without edits such a call takes as long as before. The
 other scenarios of the benchmark do not change beyond the noise.
 
+**What nothing determines.** A type parameter that neither the arguments nor the target give a type to is its bound, or `Object`,
+as in Java: `var l = List.of()` is a `List<Object>` and not a `List<E>`. The types of several arguments are combined afterwards,
+so that `Arrays.asList(List.of(), List.of(1))` is a `List<List<?>>`, whatever the order of the arguments. The common type of a
+`List<Object>` and a `List<Integer>` was wrong too: it is a `List<?>`, and not a `List<Object>`.
+
+A type parameter remains in the type if the solver only fails to know it, for example because it depends on a lambda. This makes
+another 56 expressions of the three projects the same as with javac, and none worse.
+
 ### Edits compared with a fresh resolution
 
 `IncrementalResolutionTest` and `DeclarationChangesTest` change an AST at random, resolve some types between the changes, and
@@ -272,8 +280,8 @@ Each rule of the table of [what is discarded](#what-changes) was also broken on 
   has not been reviewed in full by another person.
 - **Changes that bypass the setters** are not noticed. Moving or replacing a node with the API of JavaParser is.
 - These bugs existed before, and remain:
-  - arguments that are generic calls are not inferred together if nothing gives a target to the call that contains them, as in
-    `var l = Arrays.asList(List.of(), List.of(1))`;
+  - where a result goes is not considered for the arguments of a diamond, as in `new ArrayList<>(List.of())`, nor for the diamond
+    itself. A type parameter that is not known for that reason remains in the type, as the `E` of `List<E>`;
   - a type parameter that only the body of a lambda determines can remain unknown, e.g. in `f(x -> 1)`;
   - `call.setArgument(0, new EnclosedExpr(x))`, where `x` is the current argument, leaves `x` without a parent.
 

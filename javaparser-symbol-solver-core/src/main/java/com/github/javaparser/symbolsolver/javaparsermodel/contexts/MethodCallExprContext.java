@@ -41,6 +41,7 @@ import com.github.javaparser.resolution.model.typesystem.LazyType;
 import com.github.javaparser.resolution.model.typesystem.ReferenceTypeImpl;
 import com.github.javaparser.resolution.types.*;
 import com.github.javaparser.resolution.types.parametrization.TypeParameterSubstitution;
+import com.github.javaparser.symbolsolver.javaparsermodel.CallTypes;
 import com.github.javaparser.symbolsolver.javaparsermodel.JavaParserFacade;
 import com.github.javaparser.symbolsolver.resolution.typeinference.MethodInference;
 import java.util.*;
@@ -105,7 +106,8 @@ public class MethodCallExprContext extends ExpressionContext<MethodCallExpr> {
             }
 
             // Scope is present -- search/solve within that type
-            typeOfScope = JavaParserFacade.get(typeSolver).getType(scope);
+            typeOfScope =
+                    CallTypes.withTarget(scope, JavaParserFacade.get(typeSolver).getType(scope), typeSolver);
         } else {
             // Scope not present -- search/solve within itself.
             typeOfScope = JavaParserFacade.get(typeSolver).getTypeOfThisIn(wrappedNode);

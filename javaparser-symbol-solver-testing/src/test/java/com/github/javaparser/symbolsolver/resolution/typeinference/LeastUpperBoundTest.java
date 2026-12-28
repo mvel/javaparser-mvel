@@ -238,9 +238,9 @@ class LeastUpperBoundTest {
     void lub_of_generics_with_different_parametrized_type() {
         ResolvedType list1 = genericType(List.class.getCanonicalName(), String.class.getCanonicalName());
         ResolvedType list2 = genericType(List.class.getCanonicalName(), Object.class.getCanonicalName());
-        ResolvedType expected = genericType(List.class.getCanonicalName(), Object.class.getCanonicalName());
         ResolvedType lub = leastUpperBound(list1, list2);
-        assertEquals(expected, lub);
+        // A List<String> is not a List<Object>
+        assertEquals("java.util.List<?>", lub.describe());
     }
 
     @Test

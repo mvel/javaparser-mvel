@@ -167,6 +167,13 @@ public class InferenceVariableType implements ResolvedType {
         return equivalentType(resolvedBounds(visiting));
     }
 
+    /**
+     * Does nothing say what its type is?
+     */
+    boolean isFree() {
+        return resolvedBounds(new HashSet<>()).values().stream().allMatch(Set::isEmpty);
+    }
+
     int numberOfBounds() {
         return bounds.values().stream().mapToInt(Set::size).sum();
     }

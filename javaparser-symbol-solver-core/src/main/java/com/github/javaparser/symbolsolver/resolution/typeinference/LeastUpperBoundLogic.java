@@ -492,6 +492,10 @@ public class LeastUpperBoundLogic {
         if (type1.equals(type2)) {
             // lcta(U, V) = U if U = V
             result = type1;
+        } else if (isWildcard1 && !type1.asWildcard().isBounded()
+                || isWildcard2 && !type2.asWildcard().isBounded()) {
+            // Anything else is contained by it
+            result = ResolvedWildcard.UNBOUNDED;
         } else if (isWildcard1 && isWildcard2) {
             result = lctaBothWildcards(type1.asWildcard(), type2.asWildcard());
         } else if (isWildcard1 ^ isWildcard2) {
@@ -543,11 +547,13 @@ public class LeastUpperBoundLogic {
     // Replace all type parameters in generic types with their bounds or Object if the type parameters are unbounded.
 
     /*
-     * Returns the corresponding wildcard type or Object if we want to build a wildcard type like {@code ? extends
-     * Object}
+     * Returns the corresponding wildcard type. {@code ? extends Object} is written {@code ?}, and only Object is a
+     * {@code ? super Object}.
      */
     private ResolvedType bound(ResolvedType type, BoundType boundType) {
-        if (type != null && type.isReferenceType() && type.asReferenceType().isJavaLangObject()) return type;
+        if (type != null && type.isReferenceType() && type.asReferenceType().isJavaLangObject()) {
+            return boundType.equals(BoundType.EXTENDS) ? ResolvedWildcard.UNBOUNDED : type;
+        }
         return boundType.equals(BoundType.EXTENDS)
                 ? ResolvedWildcard.extendsBound(type)
                 : ResolvedWildcard.superBound(type);

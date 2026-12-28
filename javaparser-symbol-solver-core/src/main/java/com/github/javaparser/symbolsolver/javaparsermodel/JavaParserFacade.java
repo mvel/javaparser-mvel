@@ -998,7 +998,10 @@ public class JavaParserFacade {
         }
         if (type.isVarType()) {
             // The initializer has to be resolved by this facade, not by the symbol resolver of the AST, if any
-            return type.asVarType().convertToUsage(context, this::getType);
+            return type.asVarType()
+                    .convertToUsage(
+                            context,
+                            initializer -> CallTypes.withTarget(initializer, getType(initializer), typeSolver));
         }
         return type.convertToUsage(context);
     }
