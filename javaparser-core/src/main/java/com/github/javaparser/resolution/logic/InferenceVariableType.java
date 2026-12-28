@@ -25,7 +25,10 @@ import com.github.javaparser.resolution.declarations.ResolvedTypeParameterDeclar
 import com.github.javaparser.resolution.model.typesystem.ReferenceTypeImpl;
 import com.github.javaparser.resolution.types.ResolvedType;
 import com.github.javaparser.resolution.types.ResolvedTypeVariable;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Deque;
 import java.util.EnumMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
@@ -230,21 +233,78 @@ public class InferenceVariableType implements ResolvedType {
         visiting.addAll(added);
         Map<BoundKind, Set<ResolvedType>> resolvedBounds = new EnumMap<>(BoundKind.class);
         for (BoundKind kind : BoundKind.values()) {
-            Set<ResolvedType> resolvedTypes = new LinkedHashSet<>();
-            for (ResolvedType type : added.stream().flatMap(variable -> variable.bounds.get(kind).stream()).collect(Collectors.toCollection(LinkedHashSet::new))) {
-                if (visiting.contains(type)) {
-                    continue;
-                }
-                ResolvedType resolvedType = InferenceContext.resolve(type, visiting);
-                boolean isUnknown = type instanceof InferenceVariableType && ((InferenceVariableType) type).typeVariable().equals(resolvedType);
-                if (!isUnknown) {
-                    resolvedTypes.add(resolvedType);
-                }
+            Set<ResolvedType> resolvedTypes = resolvedTypes(added, kind, visiting);
+            if (kind != BoundKind.EQUAL) {
+                addBoundsOfRelatedVariables(resolvedTypes, added, kind, visiting);
             }
             resolvedBounds.put(kind, resolvedTypes);
         }
         visiting.removeAll(added);
         return resolvedBounds;
+    }
+
+    /**
+     * @return the bounds of the inference variables that are not inference variables themselves
+     */
+    private static Set<ResolvedType> resolvedTypes(Set<InferenceVariableType> variables, BoundKind kind, Set<InferenceVariableType> visiting) {
+        Set<ResolvedType> resolvedTypes = new LinkedHashSet<>();
+        for (InferenceVariableType variable : variables) {
+            for (ResolvedType type : variable.bounds.get(kind)) {
+                if (!(type instanceof InferenceVariableType)) {
+                    resolvedTypes.add(InferenceContext.resolve(type, visiting));
+                }
+            }
+        }
+        return resolvedTypes;
+    }
+
+    /**
+     * What is a subtype of a subtype is a subtype too, and the same for the supertypes. Each inference variable is
+     * considered once: there can be many ways to get to it, as every one is related to all the other ones in
+     * {@code new ArrayList<>(new ArrayList<>(new ArrayList<>(list)))}.
+     */
+    private static void addBoundsOfRelatedVariables(Set<ResolvedType> resolvedTypes, Set<InferenceVariableType> variables, BoundKind kind, Set<InferenceVariableType> visiting) {
+        Set<InferenceVariableType> visited = new HashSet<>(visiting);
+        List<Set<InferenceVariableType>> related = new ArrayList<>();
+        Deque<InferenceVariableType> toVisit = new ArrayDeque<>();
+        addVariables(toVisit, variables, kind);
+        while (!toVisit.isEmpty()) {
+            Set<InferenceVariableType> same = new LinkedHashSet<>();
+            toVisit.poll().addEqualVariables(same, visited);
+            if (same.isEmpty()) {
+                continue;
+            }
+            visited.addAll(same);
+            related.add(same);
+            Set<ResolvedType> equalTypes = resolvedTypes(same, BoundKind.EQUAL, with(visiting, same));
+            resolvedTypes.addAll(equalTypes);
+            if (select(equalTypes, false).isEmpty()) {
+                resolvedTypes.addAll(resolvedTypes(same, kind, with(visiting, same)));
+                addVariables(toVisit, same, kind);
+            }
+        }
+        if (resolvedTypes.isEmpty()) {
+            // It is all that is known
+            for (Set<InferenceVariableType> same : related) {
+                resolvedTypes.addAll(resolvedTypes(same, kind.reversed(), with(visiting, same)));
+            }
+        }
+    }
+
+    private static void addVariables(Deque<InferenceVariableType> result, Set<InferenceVariableType> variables, BoundKind kind) {
+        for (InferenceVariableType variable : variables) {
+            for (ResolvedType type : variable.bounds.get(kind)) {
+                if (type instanceof InferenceVariableType) {
+                    result.add((InferenceVariableType) type);
+                }
+            }
+        }
+    }
+
+    private static Set<InferenceVariableType> with(Set<InferenceVariableType> visiting, Set<InferenceVariableType> others) {
+        Set<InferenceVariableType> result = new HashSet<>(visiting);
+        result.addAll(others);
+        return result;
     }
 
     /**
