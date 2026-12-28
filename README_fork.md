@@ -1,14 +1,19 @@
 This project is a fork of javaparser (https://github.com/javaparser/javaparser).
 
-This fork contains custom mvel3 AST nodes and visitor modifications to support parsing and processing of MVEL3 (https://github.com/mvel/mvel).
+This fork holds what [MVEL3](https://github.com/mvel/mvel) needs of the parser and the symbol solver: places where an AST can be extended, and corrections. The nodes of MVEL and DRL are **not** here.
 
-## How MVEL customizations are maintained
+## How MVEL extends the AST
 
-The javaparser code generators (`javaparser-core-generators`, `javaparser-core-metamodel-generator`) are **not** used for the MVEL customizations.
-The generators are not aware of the MVEL nodes (e.g. nodes in a different package `org.mvel3.parser.ast`), so running them would break or drop the MVEL-specific code.
+The nodes, their metamodel, their visitors and the generators of these are in the MVEL repository, in the modules `mvel3-ast` and `mvel3-generators`. This fork must not contain a class of theirs, nor may they add one to a package of this fork: a package in two jars does not work on the module path, and a class in two jars is taken from whichever comes first.
 
-Instead, MVEL nodes, metamodels, visitors and other related changes are written and modified by hand (in practice, with the help of AI coding assistants).
-When rebasing onto a newer javaparser release, port the MVEL changes manually in the same way.
+What this fork offers to them:
+
+- `visitExtensionNode` of `GenericVisitor` and `VoidVisitor`, which a node that JavaParser does not know calls in its `accept`
+- `MetaModelRegistry`, where the metamodel of such nodes is registered
+- `setFactory` of `CloneVisitor`, `EqualsVisitor` and `HashCodeVisitor`, to replace them by visitors that know such nodes
+- the `protected` constructors of the metamodel classes and of `SourcePrinter`
+
+The code generators (`javaparser-core-generators`, `javaparser-core-metamodel-generator`) know the nodes of JavaParser only. Other changes in generated files are made by hand and have to be ported when rebasing onto a newer JavaParser release.
 
 ## `patches/` directory
 

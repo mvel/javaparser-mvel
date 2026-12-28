@@ -25,6 +25,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import com.github.javaparser.JavaParser;
 import com.github.javaparser.ParserConfiguration;
+import com.github.javaparser.TokenRange;
 import com.github.javaparser.ast.body.FieldDeclaration;
 import com.github.javaparser.ast.body.MethodDeclaration;
 import com.github.javaparser.ast.expr.*;
@@ -33,6 +34,8 @@ import com.github.javaparser.ast.observer.ObservableProperty;
 import com.github.javaparser.ast.stmt.BlockStmt;
 import com.github.javaparser.ast.stmt.IfStmt;
 import com.github.javaparser.ast.stmt.Statement;
+import com.github.javaparser.ast.visitor.GenericVisitor;
+import com.github.javaparser.ast.visitor.VoidVisitor;
 import com.github.javaparser.resolution.types.ResolvedPrimitiveType;
 import com.github.javaparser.symbolsolver.JavaSymbolSolver;
 import com.github.javaparser.symbolsolver.javaparsermodel.JavaParserFacade;
@@ -48,7 +51,6 @@ import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.mvel3.parser.ast.expr.DrlxExpression;
 
 /**
  * How much work is done to get a type and to change the AST. It is in this package to see when the changes are examined.
@@ -462,18 +464,42 @@ class ResolvedTypesCacheTest {
         assertEquals(Arrays.asList("int", "java.lang.String"), seen);
     }
 
-    /** The setters of the nodes of MVEL do not notify the changes, but their children are attached and detached. */
+    /** A node as those that MVEL adds: its setter does not notify the change, but attaches and detaches the child. */
+    private static class SilentExpr extends Expression {
+
+        private Expression inner;
+
+        SilentExpr(TokenRange range, Expression inner) {
+            super(range);
+            setInner(inner);
+        }
+
+        void setInner(Expression inner) {
+            if (this.inner != null) {
+                this.inner.setParentNode(null);
+            }
+            this.inner = inner;
+            setAsParentNodeOf(inner);
+        }
+
+        @Override
+        public <R, A> R accept(GenericVisitor<R, A> v, A arg) {
+            return v.visitExtensionNode(this, arg);
+        }
+
+        @Override
+        public <A> void accept(VoidVisitor<A> v, A arg) {
+            v.visitExtensionNode(this, arg);
+        }
+    }
+
     @Test
     void changingTheChildOfANodeThatDoesNotNotifyIt() {
         CompilationUnit cu = parse("class A { Object o = (1); Object q = 2; }");
         EnclosedExpr outer = cu.findFirst(EnclosedExpr.class).get();
-        SimpleName bind = outer.getInner()
-                .getTokenRange()
-                .map(range -> new SimpleName(range, "b"))
-                .get();
         IntegerLiteralExpr one = outer.getInner().asIntegerLiteralExpr().clone();
-        DrlxExpression drlx = new DrlxExpression(bind, one);
-        outer.setInner(drlx);
+        SilentExpr silent = new SilentExpr(outer.getInner().getTokenRange().get(), one);
+        outer.setInner(silent);
         Expression other = cu.findFirst(
                         IntegerLiteralExpr.class, i -> i.getValue().equals("2"))
                 .get();
@@ -482,7 +508,7 @@ class ResolvedTypesCacheTest {
         cache.put(other, true, ResolvedPrimitiveType.INT, cache.version());
         assertSame(ResolvedPrimitiveType.INT, cache.get(outer, true));
 
-        drlx.setExpr(new StringLiteralExpr("a"));
+        silent.setInner(new StringLiteralExpr("a"));
         assertNull(cache.get(outer, true));
         assertSame(ResolvedPrimitiveType.INT, cache.get(other, true));
     }

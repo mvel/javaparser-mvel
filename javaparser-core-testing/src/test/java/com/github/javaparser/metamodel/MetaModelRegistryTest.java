@@ -17,12 +17,10 @@ class MetaModelRegistryTest {
     @Test
     void registerAndRetrieveExtension() {
         MetaModelRegistry registry = MetaModelRegistry.getInstance();
-        List<BaseNodeMetaModel> mvelModels = MvelMetaModel.getNodeMetaModels();
-        assertThat(mvelModels).isNotEmpty();
-
-        registry.register("test", mvelModels);
-        assertThat(registry.getNodeMetaModels("test")).isEqualTo(mvelModels);
-        assertThat(registry.getAllNodeMetaModels()).containsAll(mvelModels);
+        List<BaseNodeMetaModel> models = List.of(JavaParserMetaModel.nameExprMetaModel);
+        registry.register("test", models);
+        assertThat(registry.getNodeMetaModels("test")).isEqualTo(models);
+        assertThat(registry.getAllNodeMetaModels()).containsAll(models);
     }
 
     @Test
@@ -34,22 +32,9 @@ class MetaModelRegistryTest {
     @Test
     void unregisterRemovesExtension() {
         MetaModelRegistry registry = MetaModelRegistry.getInstance();
-        List<BaseNodeMetaModel> mvelModels = MvelMetaModel.getNodeMetaModels();
-        registry.register("test", mvelModels);
+        List<BaseNodeMetaModel> models = List.of(JavaParserMetaModel.nameExprMetaModel);
+        registry.register("test", models);
         registry.unregister("test");
         assertThat(registry.getNodeMetaModels("test")).isEmpty();
-    }
-
-    @Test
-    void mvelAndDrlMetaModelsRegisterAutomatically() {
-        // Force class loading
-        MvelMetaModel.getNodeMetaModels();
-        DrlMetaModel.getNodeMetaModels();
-        MetaModelRegistry registry = MetaModelRegistry.getInstance();
-        assertThat(registry.getNodeMetaModels("mvel")).isNotEmpty();
-        assertThat(registry.getNodeMetaModels("drl")).isNotEmpty();
-        assertThat(registry.getAllNodeMetaModels())
-                .containsAll(MvelMetaModel.getNodeMetaModels())
-                .containsAll(DrlMetaModel.getNodeMetaModels());
     }
 }

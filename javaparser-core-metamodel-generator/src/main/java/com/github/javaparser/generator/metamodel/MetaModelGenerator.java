@@ -199,48 +199,6 @@ public class MetaModelGenerator extends AbstractGenerator {
         }
     };
 
-    static final List<Class<? extends Node>> MVEL_NODE_CLASSES = new ArrayList<Class<? extends Node>>() {
-        {
-            add(org.mvel3.parser.ast.expr.InlineCastExpr.class);
-            add(org.mvel3.parser.ast.expr.FullyQualifiedInlineCastExpr.class);
-            add(org.mvel3.parser.ast.expr.BigDecimalLiteralExpr.class);
-            add(org.mvel3.parser.ast.expr.BigIntegerLiteralExpr.class);
-            add(org.mvel3.parser.ast.expr.DrlNameExpr.class);
-            add(org.mvel3.parser.ast.expr.DrlxExpression.class);
-            add(org.mvel3.parser.ast.expr.HalfBinaryExpr.class);
-            add(org.mvel3.parser.ast.expr.PointFreeExpr.class);
-            add(org.mvel3.parser.ast.expr.HalfPointFreeExpr.class);
-            add(org.mvel3.parser.ast.expr.ListCreationLiteralExpression.class);
-            add(org.mvel3.parser.ast.expr.ListCreationLiteralExpressionElement.class);
-            add(org.mvel3.parser.ast.expr.MapCreationLiteralExpression.class);
-            add(org.mvel3.parser.ast.expr.MapCreationLiteralExpressionKeyValuePair.class);
-            add(org.mvel3.parser.ast.expr.NullSafeFieldAccessExpr.class);
-            add(org.mvel3.parser.ast.expr.NullSafeMethodCallExpr.class);
-            add(org.mvel3.parser.ast.expr.TemporalChunkExpr.class);
-            add(org.mvel3.parser.ast.expr.TemporalLiteralChunkExpr.class);
-            add(org.mvel3.parser.ast.expr.TemporalLiteralExpr.class);
-            add(org.mvel3.parser.ast.expr.TemporalLiteralInfiniteChunkExpr.class);
-            add(org.mvel3.parser.ast.expr.AbstractContextStatement.class);
-            add(org.mvel3.parser.ast.expr.ModifyStatement.class);
-            add(org.mvel3.parser.ast.expr.WithStatement.class);
-            add(org.mvel3.parser.ast.expr.OOPathChunk.class);
-            add(org.mvel3.parser.ast.expr.OOPathExpr.class);
-            add(org.mvel3.parser.ast.expr.InfixOperatorExpr.class);
-            add(org.mvel3.parser.ast.expr.CompactWithExpression.class);
-        }
-    };
-
-    static final List<Class<? extends Node>> DRL_NODE_CLASSES = new ArrayList<Class<? extends Node>>() {
-        {
-            add(org.mvel3.parser.ast.expr.RuleItem.class);
-            add(org.mvel3.parser.ast.expr.RulePattern.class);
-            add(org.mvel3.parser.ast.expr.RuleJoinedPatterns.class);
-            add(org.mvel3.parser.ast.expr.RuleConsequence.class);
-            add(org.mvel3.parser.ast.expr.RuleBody.class);
-            add(org.mvel3.parser.ast.expr.RuleDeclaration.class);
-        }
-    };
-
     public MetaModelGenerator(SourceRoot sourceRoot) {
         super(sourceRoot);
     }
@@ -270,9 +228,6 @@ public class MetaModelGenerator extends AbstractGenerator {
         javaParserMetaModelCu.setBlockComment(COPYRIGHT_NOTICE_JP_CORE);
 
         generateNodeMetaModels(javaParserMetaModelCu, sourceRoot);
-
-        generateExtensionMetaModel(new ExtensionConfig("Mvel", MVEL_NODE_CLASSES, METAMODEL_PACKAGE, List.of()));
-        generateExtensionMetaModel(new ExtensionConfig("Drl", DRL_NODE_CLASSES, METAMODEL_PACKAGE, List.of("Mvel")));
     }
 
     private void generateNodeMetaModels(CompilationUnit javaParserMetaModelCu, SourceRoot sourceRoot)
@@ -325,86 +280,6 @@ public class MetaModelGenerator extends AbstractGenerator {
         // TODO: Document why sorting occurs.
         initializeNodeMetaModelsStatements.sort(Comparator.comparing(Node::toString));
     }
-
-    private void generateExtensionMetaModel(ExtensionConfig config) throws NoSuchMethodException {
-        String className = config.prefix() + "MetaModel";
-
-        CompilationUnit cu = new CompilationUnit(config.outputPackage());
-        cu.setBlockComment(COPYRIGHT_NOTICE_JP_CORE);
-        cu.addImport("java.util.ArrayList");
-        cu.addImport("java.util.List");
-        cu.addImport("java.util.Optional");
-        cu.addImport(METAMODEL_PACKAGE + ".JavaParserMetaModel", true, true);
-        for (String parentPrefix : config.parentPrefixes()) {
-            cu.addImport(METAMODEL_PACKAGE + "." + parentPrefix + "MetaModel", true, true);
-        }
-
-        ClassOrInterfaceDeclaration metaModelCoid = cu.addClass(className).setPublic(true).setFinal(true);
-
-        metaModelCoid.addConstructor().setPrivate(true);
-
-        metaModelCoid.addFieldWithInitializer(
-                "List<BaseNodeMetaModel>",
-                "nodeMetaModels",
-                StaticJavaParser.parseExpression("new ArrayList<>()"),
-                com.github.javaparser.ast.Modifier.Keyword.PRIVATE,
-                com.github.javaparser.ast.Modifier.Keyword.STATIC,
-                com.github.javaparser.ast.Modifier.Keyword.FINAL);
-
-        MethodDeclaration initNodeMM = metaModelCoid.addMethod("initializeNodeMetaModels",
-                                                               com.github.javaparser.ast.Modifier.Keyword.PRIVATE,
-                                                               com.github.javaparser.ast.Modifier.Keyword.STATIC);
-        initNodeMM.setType("void");
-        initNodeMM.setBody(new com.github.javaparser.ast.stmt.BlockStmt());
-        annotateGenerated(initNodeMM);
-
-        MethodDeclaration initPropMM = metaModelCoid.addMethod("initializePropertyMetaModels",
-                                                               com.github.javaparser.ast.Modifier.Keyword.PRIVATE,
-                                                               com.github.javaparser.ast.Modifier.Keyword.STATIC);
-        initPropMM.setType("void");
-        initPropMM.setBody(new com.github.javaparser.ast.stmt.BlockStmt());
-        annotateGenerated(initPropMM);
-
-        MethodDeclaration initCtorParams = metaModelCoid.addMethod("initializeConstructorParameters",
-                                                                   com.github.javaparser.ast.Modifier.Keyword.PRIVATE,
-                                                                   com.github.javaparser.ast.Modifier.Keyword.STATIC);
-        initCtorParams.setType("void");
-        initCtorParams.setBody(new com.github.javaparser.ast.stmt.BlockStmt());
-        annotateGenerated(initCtorParams);
-
-        MethodDeclaration getNodeMMs = metaModelCoid.addMethod("getNodeMetaModels",
-                                                               com.github.javaparser.ast.Modifier.Keyword.PUBLIC,
-                                                               com.github.javaparser.ast.Modifier.Keyword.STATIC);
-        getNodeMMs.setType("List<BaseNodeMetaModel>");
-        getNodeMMs.setBody(new com.github.javaparser.ast.stmt.BlockStmt()
-                                   .addStatement("return nodeMetaModels;"));
-
-        NodeList<Statement> initNodeStatements = initNodeMM.getBody().get().getStatements();
-        NodeList<Statement> initPropStatements = initPropMM.getBody().get().getStatements();
-        NodeList<Statement> initCtorStatements = initCtorParams.getBody().get().getStatements();
-
-        final NodeMetaModelGenerator nodeMetaModelGenerator = new NodeMetaModelGenerator(sourceRoot);
-        for (Class<? extends Node> nodeClass : config.nodeClasses()) {
-            nodeMetaModelGenerator.generate(
-                    nodeClass,
-                    metaModelCoid,
-                    initNodeStatements,
-                    initPropStatements,
-                    initCtorStatements,
-                    sourceRoot);
-        }
-
-        initNodeStatements.sort(Comparator.comparing(Node::toString));
-
-        com.github.javaparser.ast.stmt.BlockStmt staticInit = new com.github.javaparser.ast.stmt.BlockStmt();
-        staticInit.addStatement("initializeNodeMetaModels();");
-        staticInit.addStatement("initializePropertyMetaModels();");
-        staticInit.addStatement("initializeConstructorParameters();");
-        metaModelCoid.addMember(new com.github.javaparser.ast.body.InitializerDeclaration(true, staticInit));
-
-        sourceRoot.add(config.outputPackage(), className + ".java", cu);
-    }
-
 
     static boolean isNode(Class<?> c) {
         return Node.class.isAssignableFrom(c);
