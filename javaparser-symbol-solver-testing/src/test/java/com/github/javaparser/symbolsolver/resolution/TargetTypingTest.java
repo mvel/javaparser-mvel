@@ -30,6 +30,7 @@ import com.github.javaparser.ast.body.VariableDeclarator;
 import com.github.javaparser.ast.expr.AssignExpr;
 import com.github.javaparser.ast.expr.Expression;
 import com.github.javaparser.ast.expr.MethodCallExpr;
+import com.github.javaparser.ast.expr.ObjectCreationExpr;
 import com.github.javaparser.ast.expr.StringLiteralExpr;
 import org.junit.jupiter.api.Test;
 
@@ -183,9 +184,93 @@ class TargetTypingTest {
         assertEquals("String", typeOf(cu, "l.get(0)"));
     }
 
+    private static void assertTypeOfDiamond(String expected, String creation, String body) {
+        String actual = body(body)
+                .findFirst(ObjectCreationExpr.class, c -> c.toString().equals(creation))
+                .get()
+                .calculateResolvedType()
+                .describe();
+        assertEquals(expected, actual.replace("java.util.", "").replace("java.lang.", ""));
+    }
+
     @Test
-    void aTargetThatIsNotKnownIsNotReplacedByAGuess() {
-        assertType("List<E>", "List.of()", "List<Object> l = new ArrayList<>(List.of());");
+    void argumentOfADiamond() {
+        String creation = "new ArrayList<>(List.of())";
+        for (String type : new String[] {"Object", "String"}) {
+            String body = "List<" + type + "> l = " + creation + ";";
+            assertType("List<" + type + ">", "List.of()", body);
+            assertTypeOfDiamond("ArrayList<" + type + ">", creation, body);
+        }
+        assertType("List<Object>", "List.of()", "var l = " + creation + ";");
+        assertTypeOfDiamond("ArrayList<Object>", creation, "var l = " + creation + ";");
+        assertType("List<Object>", "List.of()", creation + ".get(0);");
+        assertType("Object", creation + ".get(0)", creation + ".get(0);");
+        assertType("List<Object>", "List.of()", "take(" + creation + ");");
+        assertType("List<String>", "List.of()", "Supplier<List<String>> s = () -> " + creation + ";");
+    }
+
+    @Test
+    void diamondWithoutArguments() {
+        assertTypeOfDiamond("ArrayList<String>", "new ArrayList<>()", "List<String> l = new ArrayList<>();");
+        assertTypeOfDiamond("ArrayList<Object>", "new ArrayList<>()", "var l = new ArrayList<>();");
+        assertTypeOfDiamond("ArrayList<Object>", "new ArrayList<>()", "take(new ArrayList<>());");
+        assertType("Object", "l.get(0)", "var l = new ArrayList<>(); l.get(0);");
+        assertType(
+                "List<List<?>>",
+                "Arrays.asList(new ArrayList<>(), List.of(1))",
+                "var l = Arrays.asList(new ArrayList<>(), List.of(1));");
+    }
+
+    @Test
+    void diamondWhoseArgumentsAreMoreSpecificThanItsTarget() {
+        assertTypeOfDiamond(
+                "ArrayList<Object>", "new ArrayList<>(List.of(1))", "List<Object> l = new ArrayList<>(List.of(1));");
+        assertTypeOfDiamond(
+                "ArrayList<Integer>", "new ArrayList<>(List.of(1))", "var l = new ArrayList<>(List.of(1));");
+        assertTypeOfDiamond(
+                "ArrayList<Integer>", "new ArrayList<>(List.of(1))", "List<String> l = new ArrayList<>(List.of(1));");
+    }
+
+    @Test
+    void nestedDiamonds() {
+        String body = "List<List<String>> l = new ArrayList<>(List.of(new ArrayList<>(List.of())));";
+        assertType("List<String>", "List.of()", body);
+        assertTypeOfDiamond("ArrayList<String>", "new ArrayList<>(List.of())", body);
+        assertType("List<ArrayList<String>>", "List.of(new ArrayList<>(List.of()))", body);
+        assertTypeOfDiamond("ArrayList<List<String>>", "new ArrayList<>(List.of(new ArrayList<>(List.of())))", body);
+    }
+
+    @Test
+    void diamondInsideItsClass() {
+        String body = "class N<E> { N() {} N(E e) {} void f(E e) { N<E> n = %s; } } ";
+        assertTypeOfDiamond("A.N<E>", "new N<>()", String.format(body, "new N<>()"));
+        assertTypeOfDiamond("A.N<E>", "new N<>(e)", String.format(body, "new N<>(e)"));
+    }
+
+    @Test
+    void diamondWithARawArgument() {
+        assertTypeOfDiamond("ArrayList", "new ArrayList<>(r)", "List r = null; List<String> l = new ArrayList<>(r);");
+        assertTypeOfDiamond(
+                "A.B<List>", "new B<>(r)", "class B<T> { B(T t) {} void f(List r) { var b = new B<>(r); } }");
+    }
+
+    @Test
+    void theTypeArgumentsOfADiamondAreNotWildcards() {
+        assertTypeOfDiamond(
+                "A.N<E>",
+                "new N<>(id(c), e)",
+                "class N<E> { N(Comparator<? super E> c, E e) {}"
+                        + " void f(Comparator<? super E> c, E e) { N<E> n = new N<>(id(c), e); } }");
+    }
+
+    @Test
+    void changingTheDeclaredTypeOfADiamond() {
+        CompilationUnit cu = body("List<String> l = new ArrayList<>(List.of());");
+        assertEquals("List<String>", typeOf(cu, "List.of()"));
+        cu.findFirst(VariableDeclarator.class).get().setType("List<Integer>");
+        assertEquals("List<Integer>", typeOf(cu, "List.of()"));
+        cu.findFirst(ObjectCreationExpr.class).get().setType("ArrayList<Number>");
+        assertEquals("List<Number>", typeOf(cu, "List.of()"));
     }
 
     @Test

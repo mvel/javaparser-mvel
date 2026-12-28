@@ -261,6 +261,11 @@ so that `Arrays.asList(List.of(), List.of(1))` is a `List<List<?>>`, whatever th
 A type parameter remains in the type if the solver only fails to know it, for example because it depends on a lambda. This makes
 another 56 expressions of the three projects the same as with javac, and none worse.
 
+**Diamonds.** The constructor of a diamond is inferred like a generic method, together with its arguments: in
+`List<String> l = new ArrayList<>(List.of())` the types are `ArrayList<String>` and `List<String>`, and with `var` they are
+`ArrayList<Object>` and `List<Object>`. It was `ArrayList`, without type arguments, and `List<E>`.
+This makes another 1,110 expressions of the three projects the same as with javac, and none worse.
+
 ### Edits compared with a fresh resolution
 
 `IncrementalResolutionTest` and `DeclarationChangesTest` change an AST at random, resolve some types between the changes, and
@@ -280,8 +285,8 @@ Each rule of the table of [what is discarded](#what-changes) was also broken on 
   has not been reviewed in full by another person.
 - **Changes that bypass the setters** are not noticed. Moving or replacing a node with the API of JavaParser is.
 - These bugs existed before, and remain:
-  - where a result goes is not considered for the arguments of a diamond, as in `new ArrayList<>(List.of())`, nor for the diamond
-    itself. A type parameter that is not known for that reason remains in the type, as the `E` of `List<E>`;
+  - a lambda that is passed to a constructor with a diamond gives no type to it, nor gets one from it, as in
+    `var l = new Lazy<>(() -> 1)`. The type is `Lazy` without type arguments then, unless they follow from the target;
   - a type parameter that only the body of a lambda determines can remain unknown, e.g. in `f(x -> 1)`;
   - `call.setArgument(0, new EnclosedExpr(x))`, where `x` is the current argument, leaves `x` without a parent.
 

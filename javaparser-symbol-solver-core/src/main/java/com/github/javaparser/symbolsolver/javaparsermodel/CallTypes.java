@@ -37,6 +37,7 @@ import com.github.javaparser.ast.expr.MethodCallExpr;
 import com.github.javaparser.ast.expr.ObjectCreationExpr;
 import com.github.javaparser.ast.expr.SwitchExpr;
 import com.github.javaparser.ast.expr.UnaryExpr;
+import com.github.javaparser.ast.nodeTypes.NodeWithArguments;
 import com.github.javaparser.ast.stmt.ExpressionStmt;
 import com.github.javaparser.ast.stmt.ForEachStmt;
 import com.github.javaparser.ast.stmt.ReturnStmt;
@@ -45,11 +46,20 @@ import com.github.javaparser.ast.stmt.YieldStmt;
 import com.github.javaparser.resolution.MethodUsage;
 import com.github.javaparser.resolution.TypeSolver;
 import com.github.javaparser.resolution.declarations.AssociableToAST;
+import com.github.javaparser.resolution.declarations.ResolvedConstructorDeclaration;
 import com.github.javaparser.resolution.declarations.ResolvedMethodDeclaration;
+import com.github.javaparser.resolution.declarations.ResolvedMethodLikeDeclaration;
+import com.github.javaparser.resolution.declarations.ResolvedReferenceTypeDeclaration;
+import com.github.javaparser.resolution.declarations.ResolvedTypeParameterDeclaration;
 import com.github.javaparser.resolution.declarations.ResolvedTypeParametrizable;
 import com.github.javaparser.resolution.logic.MethodResolutionLogic;
+import com.github.javaparser.resolution.model.SymbolReference;
+import com.github.javaparser.resolution.model.typesystem.ReferenceTypeImpl;
+import com.github.javaparser.resolution.types.ResolvedReferenceType;
 import com.github.javaparser.resolution.types.ResolvedType;
+import com.github.javaparser.resolution.types.parametrization.TypeParameterSubstitution;
 import com.github.javaparser.symbolsolver.resolution.typeinference.MethodInference;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.stream.Collectors;
@@ -77,6 +87,9 @@ public final class CallTypes {
         while (inner instanceof EnclosedExpr) {
             inner = ((EnclosedExpr) inner).getInner();
         }
+        if (isDiamond(inner) && type.isReferenceType()) {
+            return typeOfDiamond((ObjectCreationExpr) inner, type.asReferenceType(), typeSolver);
+        }
         if (!(inner instanceof MethodCallExpr) || !hasTypeArguments(type)) {
             return type;
         }
@@ -94,6 +107,106 @@ public final class CallTypes {
         }
     }
 
+    private static boolean isDiamond(Node node) {
+        return node instanceof ObjectCreationExpr
+                && ((ObjectCreationExpr) node).getType().isUsingDiamondOperator();
+    }
+
+    private static ResolvedType typeOfDiamond(
+            ObjectCreationExpr creation, ResolvedReferenceType type, TypeSolver typeSolver) {
+        Optional<ResolvedReferenceTypeDeclaration> declaration = type.getTypeDeclaration();
+        if (!declaration.isPresent() || !canHaveTarget(creation) && !isOpen(creation, type, typeSolver)) {
+            return type;
+        }
+        try {
+            TypeParameterSubstitution substitution =
+                    JavaParserFacade.get(typeSolver).solveDiamondWithTarget(creation);
+            List<ResolvedType> typeArguments = new ArrayList<>();
+            for (ResolvedTypeParameterDeclaration typeParameter :
+                    declaration.get().getTypeParameters()) {
+                substitution.getValues().stream()
+                        .filter(value -> value.a.isSameAs(typeParameter))
+                        .findFirst()
+                        .ifPresent(value -> typeArguments.add(value.b));
+            }
+            return typeArguments.size() == declaration.get().getTypeParameters().size()
+                    ? new ReferenceTypeImpl(declaration.get(), typeArguments)
+                    : type;
+        } catch (RuntimeException e) {
+            // As for the calls
+            return type;
+        }
+    }
+
+    /**
+     * @return the types that the type parameters of the class and of its constructor stand for. It is empty if nothing is
+     * known apart from what follows from the arguments.
+     */
+    static TypeParameterSubstitution typeArgumentsOfDiamond(ObjectCreationExpr creation, TypeSolver typeSolver) {
+        JavaParserFacade facade = JavaParserFacade.get(typeSolver);
+        ResolvedType type = facade.getType(creation);
+        TypeParameterSubstitution unknown = new TypeParameterSubstitution();
+        if (!type.isReferenceType()
+                || !type.asReferenceType().getTypeDeclaration().isPresent()) {
+            return unknown;
+        }
+        ResolvedReferenceTypeDeclaration declaration =
+                type.asReferenceType().getTypeDeclaration().get();
+        ResolvedType typeWithParameters =
+                type.asReferenceType().isRawType() ? ReferenceTypeImpl.undeterminedParameters(declaration) : type;
+        Optional<ResolvedType> targetType =
+                targetType(creation, typeWithParameters, typeSolver).filter(target -> isKnown(target, creation));
+        boolean isOpen = (targetType.isPresent() || hasNoTarget(creation)) && isOpen(creation, type, typeSolver);
+        Optional<ResolvedConstructorDeclaration> constructor = constructorOf(creation, declaration, typeSolver);
+        if (!constructor.isPresent() && !creation.getArguments().isEmpty()) {
+            return unknown;
+        }
+        List<ResolvedType> argumentTypes = creation.getArguments().stream()
+                .map(argument -> facade.getType(argument, false))
+                .collect(Collectors.toList());
+        if (constructor.isPresent() && needsUncheckedConversion(creation, constructor.get(), argumentTypes)) {
+            return unknown;
+        }
+        Optional<TypeParameterSubstitution> result =
+                targetType.flatMap(target -> MethodInference.inferDiamondWithTarget(
+                        creation, declaration, constructor, argumentTypes, target, typeSolver));
+        if (!result.isPresent() && (isOpen || !targetType.isPresent() && hasNoTarget(creation))) {
+            result = MethodInference.inferDiamondWithTarget(
+                    creation, declaration, constructor, argumentTypes, null, typeSolver);
+        }
+        return result.orElse(unknown);
+    }
+
+    /**
+     * The object has a raw type if an argument has one, and the parameter does not (JLS 18.5.2).
+     */
+    private static boolean needsUncheckedConversion(
+            ObjectCreationExpr creation, ResolvedConstructorDeclaration constructor, List<ResolvedType> argumentTypes) {
+        for (int i = 0; i < argumentTypes.size(); i++) {
+            ResolvedType argumentType = argumentTypes.get(i);
+            ResolvedType parameterType = declaredType(constructor, i);
+            if (argumentType.isReferenceType()
+                    && argumentType.asReferenceType().isRawType()
+                    && !isOpen(creation.getArgument(i), argumentType)
+                    && parameterType.isReferenceType()
+                    && !parameterType.asReferenceType().typeParametersValues().isEmpty()
+                    && parameterType.mention(constructor.declaringType().getTypeParameters())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static Optional<ResolvedConstructorDeclaration> constructorOf(
+            ObjectCreationExpr creation, ResolvedReferenceTypeDeclaration declaration, TypeSolver typeSolver) {
+        if (declaration.isInterface()) {
+            return Optional.empty();
+        }
+        SymbolReference<ResolvedConstructorDeclaration> constructor =
+                JavaParserFacade.get(typeSolver).solve(creation);
+        return constructor.isSolved() ? Optional.of(constructor.getCorrespondingDeclaration()) : Optional.empty();
+    }
+
     private static boolean hasNoTarget(Expression call) {
         Node parent = call.getParentNode().orElse(null);
         while (parent instanceof EnclosedExpr || parent instanceof ConditionalExpr) {
@@ -106,14 +219,29 @@ public final class CallTypes {
     }
 
     /**
-     * Is there a type parameter without a type, as in {@code List.of()}, in the call or in one of its arguments?
+     * Is there a type parameter without a type, as in {@code List.of()} and {@code new ArrayList<>()}, in the call or in
+     * one of its arguments?
      */
-    private static boolean isOpen(MethodCallExpr call, ResolvedType type, TypeSolver typeSolver) {
-        return !isKnown(type, call)
+    private static <E extends Expression & NodeWithArguments<?>> boolean isOpen(
+            E call, ResolvedType type, TypeSolver typeSolver) {
+        return isOpen(call, type)
                 || call.getArguments().stream()
-                        .filter(argument -> argument.isMethodCallExpr() || argument.isEnclosedExpr())
-                        .anyMatch(argument ->
-                                !isKnown(JavaParserFacade.get(typeSolver).getType(argument, false), call));
+                        .filter(argument ->
+                                argument.isMethodCallExpr() || argument.isEnclosedExpr() || isDiamond(argument))
+                        .anyMatch(argument -> isOpen(
+                                argument, JavaParserFacade.get(typeSolver).getType(argument, false)));
+    }
+
+    private static boolean isOpen(Expression expression, ResolvedType type) {
+        Expression inner = expression;
+        while (inner instanceof EnclosedExpr) {
+            inner = ((EnclosedExpr) inner).getInner();
+        }
+        // The type arguments of a diamond that are not known are missing
+        return !isKnown(type, expression)
+                || isDiamond(inner)
+                        && type.isReferenceType()
+                        && type.asReferenceType().isRawType();
     }
 
     /**
@@ -184,12 +312,13 @@ public final class CallTypes {
         if (parent instanceof MethodCallExpr) {
             return targetTypeOfArgument((MethodCallExpr) parent, child, type, typeSolver);
         }
+        if (isDiamond(parent)) {
+            return targetTypeOfArgument((ObjectCreationExpr) parent, child, type, typeSolver);
+        }
         if (parent instanceof CastExpr
                 || parent instanceof AssignExpr
                         && (((AssignExpr) parent).getTarget() == child
-                                || ((AssignExpr) parent).getOperator() != AssignExpr.Operator.ASSIGN)
-                || parent instanceof ObjectCreationExpr
-                        && ((ObjectCreationExpr) parent).getType().isUsingDiamondOperator()) {
+                                || ((AssignExpr) parent).getOperator() != AssignExpr.Operator.ASSIGN)) {
             // A cast does not give a type to a call (JLS 15.12)
             return Optional.empty();
         }
@@ -249,11 +378,11 @@ public final class CallTypes {
         return -1;
     }
 
-    private static boolean isVariadic(ResolvedMethodDeclaration method, int position) {
+    private static boolean isVariadic(ResolvedMethodLikeDeclaration method, int position) {
         return method.hasVariadicParameter() && position >= method.getNumberOfParams() - 1;
     }
 
-    private static ResolvedType declaredType(ResolvedMethodDeclaration method, int position) {
+    private static ResolvedType declaredType(ResolvedMethodLikeDeclaration method, int position) {
         boolean isVariadic = isVariadic(method, position);
         ResolvedType type = method.getParam(isVariadic ? method.getNumberOfParams() - 1 : position)
                 .getType();
@@ -277,6 +406,24 @@ public final class CallTypes {
         // An array can be passed as it is to a variable arity parameter, but its type is not needed
         return Optional.ofNullable(type)
                 .map(parameterType -> componentType(parameterType, isVariadic(declaration, position)));
+    }
+
+    /** An argument of a constructor whose class has a diamond. */
+    private static Optional<ResolvedType> targetTypeOfArgument(
+            ObjectCreationExpr creation, Node argument, ResolvedType argumentType, TypeSolver typeSolver) {
+        int position = positionOf(argument, creation.getArguments());
+        if (position < 0) {
+            return Optional.empty();
+        }
+        JavaParserFacade facade = JavaParserFacade.get(typeSolver);
+        SymbolReference<ResolvedConstructorDeclaration> constructor = facade.solve(creation);
+        if (!constructor.isSolved()) {
+            return Optional.empty();
+        }
+        ResolvedType declaredType = declaredType(constructor.getCorrespondingDeclaration(), position);
+        return MethodInference.isAffectedByParameter(declaredType, argumentType)
+                ? Optional.of(facade.solveDiamondWithTarget(creation).apply(declaredType))
+                : Optional.empty();
     }
 
     private static ResolvedType componentType(ResolvedType type, boolean isVariadic) {

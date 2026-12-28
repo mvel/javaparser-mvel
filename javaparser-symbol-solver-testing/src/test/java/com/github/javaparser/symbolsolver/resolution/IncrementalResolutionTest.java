@@ -536,6 +536,9 @@ class IncrementalResolutionTest {
             + "   Supplier<List<Object>> u = () -> h(a); t = z > 0 ? h(y) : k(h(x)); return h(a); } }";
 
     private static final String[] EXPRESSIONS = {
+        "new ArrayList<>()",
+        "new ArrayList<>(List.of())",
+        "new ArrayList<>(List.of(x))",
         "1",
         "2L",
         "\"s\"",
@@ -561,6 +564,8 @@ class IncrementalResolutionTest {
         "int x = 0;",
         "String a = null;",
         "var z = 1;",
+        "List<Object> z = new ArrayList<>(List.of(x));",
+        "{ var z = new ArrayList<>(List.of()); probe(z.get(0)); }",
         "probe(x);",
         "probe(a + z);",
         "return null;",
