@@ -279,6 +279,13 @@ one is considered first. The methods of a class are listed in the order of the s
 without a type, in code that does not compile, depended on their hash codes. Another 48 expressions of the three projects are
 better, and none worse. 1,200 random sequences with such calls were successful.
 
+A diamond that a lambda returns takes part in the inference of the call as well: with
+`groupingBy(s -> s.length(), () -> new TreeMap<>(), toList())` strings are collected in a `TreeMap<Integer, List<String>>`. It was
+a `TreeMap`, without type arguments. The same is true for `toCollection(ArrayDeque::new)`, and the type of a lambda or of a
+method reference is now also the one that its place asks for. In `(Deque<E> z) -> new ArrayList<>(z)` the type of `z` is the
+declared one; to look for it in the call could end in an endless recursion. Another 191 expressions of the three projects are
+better, and none worse.
+
 ### Edits compared with a fresh resolution
 
 `IncrementalResolutionTest` and `DeclarationChangesTest` change an AST at random, resolve some types between the changes, and
@@ -298,9 +305,13 @@ Each rule of the table of [what is discarded](#what-changes) was also broken on 
   has not been reviewed in full by another person.
 - **Changes that bypass the setters** are not noticed. Moving or replacing a node with the API of JavaParser is.
 - These bugs existed before, and remain:
-  - the result of a call can be a raw type if a lambda that is passed to one of its arguments returns a diamond, as in
-    `strings.collect(groupingBy(s -> s.length(), () -> new TreeMap<>(), toList()))`;
+  - in a lambda that is passed to a diamond, which is itself returned by a lambda, the parameters can be of type `Object`, as
+    `x` and `y` in `strings.collect(groupingBy(s -> s.length(), () -> new TreeMap<>((x, y) -> y - x), toList()))`;
+  - a type parameter that is only thrown, as the `X` of `<X extends Throwable> void run(Action<X> action)`, is not inferred from
+    the body of the lambda;
   - a type parameter that only the body of a lambda determines can remain unknown, e.g. in `f(x -> 1)`;
+  - in code that does not compile: if a lambda calls a method that does not exist, whether the parameters of the other lambdas of
+    the same call have a type can depend on what was asked before;
   - `call.setArgument(0, new EnclosedExpr(x))`, where `x` is the current argument, leaves `x` without a parent.
 
 ## How to reproduce

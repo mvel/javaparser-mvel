@@ -566,7 +566,10 @@ class IncrementalResolutionTest {
             + " <P, Q, R> Function<P, R> t(Function<P, Q> f, Function<Q, R> g) { return null; }"
             + " Function<Integer, Object> i = w(e -> h(e)); Function<String, Object> j(int a) {"
             + "   Function<Integer, Object> d = t((var e) -> f(e), e -> h(e)); probe(t((String e) -> f(a), e -> f(e)));"
-            + "   Comparator<List<Integer>> q = Comparator.comparing(e -> e.size() + z); return w(e -> k(f(e))); } }";
+            + "   Comparator<List<Integer>> q = Comparator.comparing(e -> e.size() + z); return w(e -> k(f(e))); }"
+            + " <P, M extends Map<P, List<P>>> M g(P p, Supplier<M> s) { return null; } void e(boolean b) {"
+            + "   var m = g(z, () -> new TreeMap<>()); probe(m); m = g(f(z), TreeMap::new); probe(k(g(y, () -> k(new HashMap<>()))));"
+            + "   Map<Integer, List<Integer>> r = g(z, () -> b ? new TreeMap<>() : new TreeMap<>()); probe(r); } }";
 
     private static final String[] EXPRESSIONS = {
         "new ArrayList<>()",
@@ -578,6 +581,10 @@ class IncrementalResolutionTest {
         "w(e -> h(e))",
         "t((Integer e) -> f(e), e -> h(e))",
         "t((var e) -> e, e -> f(e))",
+        "new TreeMap<>()",
+        "g(x, () -> new TreeMap<>())",
+        "g(a, HashMap::new)",
+        "w((List<String> e) -> new ArrayList<>(e))",
         "1",
         "2L",
         "\"s\"",
@@ -609,6 +616,7 @@ class IncrementalResolutionTest {
         "N<String, Object> z = new N<>(x, e -> { return h(e); });",
         "{ Function<String, Object> z = w((var e) -> f(e)); probe(z); }",
         "Function<Integer, Object> z = t(e -> x, e -> h(e));",
+        "{ var z = g(y, () -> { return new TreeMap<>(); }); probe(z.get(y)); }",
         "probe(x);",
         "probe(a + z);",
         "return null;",

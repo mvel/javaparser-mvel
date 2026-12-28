@@ -22,15 +22,18 @@
 package com.github.javaparser.symbolsolver.resolution.typeinference;
 
 import com.github.javaparser.ast.Node;
+import com.github.javaparser.ast.NodeList;
 import com.github.javaparser.ast.body.Parameter;
 import com.github.javaparser.ast.expr.Expression;
 import com.github.javaparser.ast.expr.LambdaExpr;
 import com.github.javaparser.ast.expr.MethodReferenceExpr;
+import com.github.javaparser.ast.type.Type;
 import com.github.javaparser.resolution.MethodUsage;
 import com.github.javaparser.resolution.TypeSolver;
 import com.github.javaparser.resolution.declarations.ResolvedConstructorDeclaration;
 import com.github.javaparser.resolution.declarations.ResolvedMethodDeclaration;
 import com.github.javaparser.resolution.declarations.ResolvedReferenceTypeDeclaration;
+import com.github.javaparser.resolution.declarations.ResolvedTypeParameterDeclaration;
 import com.github.javaparser.resolution.logic.ConflictingGenericTypesException;
 import com.github.javaparser.resolution.logic.FunctionalInterfaceLogic;
 import com.github.javaparser.resolution.logic.InferenceContext;
@@ -44,6 +47,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * What the lambdas and the method references that are passed to a constructor say about the type arguments of its diamond
@@ -143,7 +147,10 @@ public final class FunctionArguments {
             context.markAsNotFree(returnType);
             return;
         }
-        for (Expression result : LambdaBodies.results(lambda)) {
+        List<Expression> results = LambdaBodies.results(lambda).stream()
+                .flatMap(FunctionArguments::operandsWithDiamonds)
+                .collect(Collectors.toList());
+        for (Expression result : results) {
             if (MethodInference.hasFunction(result)) {
                 add(context, result, returnType, withCalls, withLambdas, typeSolver);
                 continue;
@@ -163,6 +170,28 @@ public final class FunctionArguments {
         }
     }
 
+    /**
+     * In {@code b ? new ArrayList<>() : list} each operand has the target of the whole expression (JLS 18.2.1).
+     */
+    private static Stream<Expression> operandsWithDiamonds(Expression result) {
+        if (result.isEnclosedExpr()) {
+            return operandsWithDiamonds(result.asEnclosedExpr().getInner());
+        }
+        if (result.isConditionalExpr()) {
+            List<Expression> operands = Stream.of(
+                            result.asConditionalExpr().getThenExpr(),
+                            result.asConditionalExpr().getElseExpr())
+                    .flatMap(FunctionArguments::operandsWithDiamonds)
+                    .collect(Collectors.toList());
+            if (operands.stream()
+                    .anyMatch(operand -> operand.isObjectCreationExpr()
+                            && operand.asObjectCreationExpr().getType().isUsingDiamondOperator())) {
+                return operands.stream();
+            }
+        }
+        return Stream.of(result);
+    }
+
     private static void addReference(
             InferenceContext context,
             MethodReferenceExpr reference,
@@ -174,7 +203,7 @@ public final class FunctionArguments {
         try {
             if (reference.getIdentifier().equals("new")) {
                 if (!returnType.isVoid()) {
-                    context.addActualType(returnType, createdType(context, reference.getScope(), method, facade));
+                    context.addActualType(returnType, createdType(context, reference, method, facade));
                 }
                 return;
             }
@@ -190,8 +219,22 @@ public final class FunctionArguments {
             List<ResolvedType> parameterTypes = method.getParamTypes().stream()
                     .map(type -> context.resolve(boundOf(type)))
                     .collect(Collectors.toList());
-            context.addActualType(
-                    returnType, facade.toMethodUsage(reference, parameterTypes).returnType());
+            MethodUsage referenced = facade.toMethodUsage(reference, parameterTypes);
+            ResolvedType actualType = referenced.returnType();
+            List<ResolvedTypeParameterDeclaration> typeParameters =
+                    referenced.getDeclaration().getTypeParameters();
+            NodeList<Type> explicit = reference.getTypeArguments().orElse(new NodeList<>());
+            if (explicit.isNonEmpty() && explicit.size() == typeParameters.size()) {
+                TypeParameterSubstitution typeArguments = new TypeParameterSubstitution();
+                for (int i = 0; i < explicit.size(); i++) {
+                    typeArguments.add(typeParameters.get(i), facade.convertToUsage(explicit.get(i)));
+                }
+                actualType = typeArguments.apply(actualType);
+            } else if (parameterTypes.isEmpty()) {
+                // Nothing but the returned type says what the type parameters are, as in Collections::emptyList
+                actualType = context.newInferenceVariables(typeParameters).apply(actualType);
+            }
+            context.addActualType(returnType, actualType);
         } catch (ConflictingGenericTypesException e) {
             throw e;
         } catch (RuntimeException e) {
@@ -200,12 +243,19 @@ public final class FunctionArguments {
     }
 
     /**
+     * @return what a reference to a constructor creates: a raw type if the type arguments are not written
+     */
+    public static ResolvedType typeOfScope(MethodReferenceExpr reference, JavaParserFacade facade) {
+        Expression scope = reference.getScope();
+        return scope.isTypeExpr() ? facade.convertToUsage(scope.asTypeExpr().getType()) : facade.getType(scope);
+    }
+
+    /**
      * {@code ArrayList::new} is as {@code new ArrayList<>()}
      */
     private static ResolvedType createdType(
-            InferenceContext context, Expression scope, MethodUsage method, JavaParserFacade facade) {
-        ResolvedType type =
-                scope.isTypeExpr() ? facade.convertToUsage(scope.asTypeExpr().getType()) : facade.getType(scope);
+            InferenceContext context, MethodReferenceExpr reference, MethodUsage method, JavaParserFacade facade) {
+        ResolvedType type = typeOfScope(reference, facade);
         if (!type.isReferenceType()
                 || !type.asReferenceType().isRawType()
                 || !type.asReferenceType().getTypeDeclaration().isPresent()) {

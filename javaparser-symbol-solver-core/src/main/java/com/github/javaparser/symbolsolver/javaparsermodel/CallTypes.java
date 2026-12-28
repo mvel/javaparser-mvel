@@ -33,6 +33,7 @@ import com.github.javaparser.ast.expr.Expression;
 import com.github.javaparser.ast.expr.FieldAccessExpr;
 import com.github.javaparser.ast.expr.LambdaExpr;
 import com.github.javaparser.ast.expr.MethodCallExpr;
+import com.github.javaparser.ast.expr.MethodReferenceExpr;
 import com.github.javaparser.ast.expr.ObjectCreationExpr;
 import com.github.javaparser.ast.expr.UnaryExpr;
 import com.github.javaparser.ast.nodeTypes.NodeWithArguments;
@@ -90,12 +91,19 @@ public final class CallTypes {
         if (isDiamond(inner) && type.isReferenceType()) {
             return typeOfDiamond((ObjectCreationExpr) inner, type.asReferenceType(), typeSolver);
         }
-        if (!(inner instanceof MethodCallExpr) || !hasTypeArguments(type)) {
+        if (inner.isLambdaExpr() || inner.isMethodReferenceExpr()) {
+            return typeOfFunction(inner, type, typeSolver);
+        }
+        if (inner.isConditionalExpr() && isRawType(type)) {
+            // Both operands are the same diamond, or something else that is a raw type
+            return withTarget(inner.asConditionalExpr().getThenExpr(), type, typeSolver);
+        }
+        if (!(inner instanceof MethodCallExpr) || !hasTypeArguments(type) && !isRawType(type)) {
             return type;
         }
         MethodCallExpr call = (MethodCallExpr) inner;
         try {
-            if (!canHaveTarget(call) && !isOpen(call, type, typeSolver)) {
+            if (!canHaveTarget(call) && !isOpen(call, type, true, typeSolver)) {
                 return type;
             }
             ResolvedType returnType =
@@ -107,6 +115,47 @@ public final class CallTypes {
         }
     }
 
+    /**
+     * What a lambda or a method reference returns can be open, as in {@code groupingBy(f, TreeMap::new, toList())}.
+     */
+    private static ResolvedType typeOfFunction(Expression function, ResolvedType type, TypeSolver typeSolver) {
+        if (isKnown(type, function) && !mentionsRawType(type) || hasOpenException(type)) {
+            return type;
+        }
+        try {
+            return targetType(function, type, true, typeSolver)
+                    .filter(target -> isKnown(target, function))
+                    .orElse(type);
+        } catch (RuntimeException e) {
+            // As for the calls
+            return type;
+        }
+    }
+
+    /**
+     * Is it unknown what the functional method throws? It follows from the body of the lambda (JLS 18.2.5), which is not
+     * considered.
+     */
+    private static boolean hasOpenException(ResolvedType functionalInterface) {
+        return FunctionalInterfaceLogic.getParametrizedFunctionalMethod(functionalInterface)
+                .filter(method -> method.exceptionTypes().stream().anyMatch(ResolvedType::isTypeVariable))
+                .isPresent();
+    }
+
+    private static boolean mentionsRawType(ResolvedType type) {
+        if (type.isArray()) {
+            return mentionsRawType(type.asArrayType().getComponentType());
+        }
+        if (type.isWildcard()) {
+            return type.asWildcard().isBounded()
+                    && mentionsRawType(type.asWildcard().getBoundedType());
+        }
+        return isRawType(type)
+                || type.isReferenceType()
+                        && type.asReferenceType().typeParametersValues().stream()
+                                .anyMatch(CallTypes::mentionsRawType);
+    }
+
     static boolean isDiamond(Node node) {
         return node instanceof ObjectCreationExpr
                 && ((ObjectCreationExpr) node).getType().isUsingDiamondOperator();
@@ -115,7 +164,7 @@ public final class CallTypes {
     private static ResolvedType typeOfDiamond(
             ObjectCreationExpr creation, ResolvedReferenceType type, TypeSolver typeSolver) {
         Optional<ResolvedReferenceTypeDeclaration> declaration = type.getTypeDeclaration();
-        if (!declaration.isPresent() || !canHaveTarget(creation) && !isOpen(creation, type, typeSolver)) {
+        if (!declaration.isPresent() || !canHaveTarget(creation) && !isOpen(creation, type, true, typeSolver)) {
             return type;
         }
         try {
@@ -160,7 +209,8 @@ public final class CallTypes {
                 type.asReferenceType().isRawType() ? ReferenceTypeImpl.undeterminedParameters(declaration) : type;
         Optional<ResolvedType> targetType = targetType(creation, typeWithParameters, withLambdas, typeSolver)
                 .filter(target -> isKnown(target, creation));
-        boolean isOpen = (targetType.isPresent() || hasNoTarget(creation)) && isOpen(creation, type, typeSolver);
+        boolean isOpen =
+                (targetType.isPresent() || hasNoTarget(creation)) && isOpen(creation, type, withLambdas, typeSolver);
         Optional<ResolvedConstructorDeclaration> constructor =
                 constructorOf(creation, declaration, withLambdas, typeSolver);
         if (!constructor.isPresent() && !creation.getArguments().isEmpty()) {
@@ -233,16 +283,61 @@ public final class CallTypes {
     /**
      * Is there a type parameter without a type, as in {@code List.of()} and {@code new ArrayList<>()}, in the call or in
      * one of its arguments?
+     *
+     * @param withLambdas false to not consider the lambdas whose parameters do not have a type yet
      */
     private static <E extends Expression & NodeWithArguments<?>> boolean isOpen(
-            E call, ResolvedType type, TypeSolver typeSolver) {
+            E call, ResolvedType type, boolean withLambdas, TypeSolver typeSolver) {
         return isOpen(call, type)
                 || call.getArguments().stream()
                         .filter(argument ->
                                 argument.isMethodCallExpr() || argument.isEnclosedExpr() || isDiamond(argument))
                         .filter(argument -> !MethodInference.hasFunction(argument))
                         .anyMatch(argument -> isOpen(
-                                argument, JavaParserFacade.get(typeSolver).getType(argument, false)));
+                                argument, JavaParserFacade.get(typeSolver).getType(argument, false)))
+                || call.getArguments().stream()
+                        .anyMatch(argument -> returnsOpenDiamond(argument, false, withLambdas, typeSolver));
+    }
+
+    /**
+     * Does a lambda, that is the argument or that is passed to it, return a diamond whose type arguments are not known? The
+     * type of the argument does not tell: it is a raw type then, as the one of {@code () -> new TreeMap<>()}. The same
+     * is true for {@code TreeMap::new}.
+     */
+    private static boolean returnsOpenDiamond(
+            Expression argument, boolean isReturned, boolean withLambdas, TypeSolver typeSolver) {
+        if (argument.isEnclosedExpr()) {
+            return returnsOpenDiamond(argument.asEnclosedExpr().getInner(), isReturned, withLambdas, typeSolver);
+        }
+        if (argument.isConditionalExpr()) {
+            ConditionalExpr conditional = argument.asConditionalExpr();
+            return returnsOpenDiamond(conditional.getThenExpr(), isReturned, withLambdas, typeSolver)
+                    || returnsOpenDiamond(conditional.getElseExpr(), isReturned, withLambdas, typeSolver);
+        }
+        if (argument.isLambdaExpr()) {
+            return (withLambdas || !FunctionArguments.needsParameterTypes(argument))
+                    && LambdaBodies.results(argument.asLambdaExpr()).stream()
+                            .anyMatch(result -> returnsOpenDiamond(result, true, withLambdas, typeSolver));
+        }
+        if (argument.isMethodReferenceExpr()) {
+            MethodReferenceExpr reference = argument.asMethodReferenceExpr();
+            return reference.getIdentifier().equals("new")
+                    && isRawType(FunctionArguments.typeOfScope(reference, JavaParserFacade.get(typeSolver)));
+        }
+        boolean isDiamond = isDiamond(argument);
+        if (isDiamond
+                && isReturned
+                && isRawType(JavaParserFacade.get(typeSolver).getType(argument, withLambdas))) {
+            return true;
+        }
+        return (isDiamond || argument.isMethodCallExpr())
+                && ((NodeWithArguments<?>) argument)
+                        .getArguments().stream()
+                                .anyMatch(inner -> returnsOpenDiamond(inner, false, withLambdas, typeSolver));
+    }
+
+    private static boolean isRawType(ResolvedType type) {
+        return type.isReferenceType() && type.asReferenceType().isRawType();
     }
 
     private static boolean isOpen(Expression expression, ResolvedType type) {
@@ -302,7 +397,8 @@ public final class CallTypes {
             targetType = place.flatMap(type -> knownPart(type, call));
         }
         // A target that is not known does not mean that there is none
-        boolean isOpen = (targetType.isPresent() || hasNoTarget(call)) && isOpen(call, method.returnType(), typeSolver);
+        boolean isOpen = (targetType.isPresent() || hasNoTarget(call))
+                && isOpen(call, method.returnType(), withLambdas, typeSolver);
         if (!targetType.isPresent() && !isOpen) {
             return method;
         }

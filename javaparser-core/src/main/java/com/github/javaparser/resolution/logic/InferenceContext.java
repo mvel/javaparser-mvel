@@ -143,7 +143,8 @@ public class InferenceContext {
                 continue;
             }
             for (InferenceVariableType known : new ArrayList<>(inferenceVariableTypes)) {
-                if (!known.hasBounds()) {
+                if (!known.hasBounds() || isRawType(known.equivalentType())) {
+                    // The supertypes of a raw type are erased (JLS 4.8)
                     continue;
                 }
                 InferenceContext boundContext =
@@ -162,6 +163,10 @@ public class InferenceContext {
                         .addBound(BoundKind.EQUAL, type));
             }
         }
+    }
+
+    private static boolean isRawType(ResolvedType type) {
+        return type.isReferenceType() && type.asReferenceType().isRawType();
     }
 
     /**

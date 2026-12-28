@@ -213,6 +213,10 @@ public class TypeExtractor extends DefaultVisitorAdapter {
         ResolvedType elseExpr =
                 JavaParserFacade.withoutInferenceBounds(facade.getType(node.getElseExpr(), solveLambdas));
 
+        if (thenExpr.isReferenceType() && thenExpr.asReferenceType().isRawType() && thenExpr.equals(elseExpr)) {
+            // Two diamonds do not tell anything about each other
+            return thenExpr;
+        }
         thenExpr = inferFromOtherOperand(node.getThenExpr(), thenExpr, elseExpr);
         elseExpr = inferFromOtherOperand(node.getElseExpr(), elseExpr, thenExpr);
 

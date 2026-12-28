@@ -58,6 +58,10 @@ public class LambdaExprContext extends ExpressionContext<LambdaExpr> {
             SymbolDeclarator sb = JavaParserFactory.getSymbolDeclarator(parameter, typeSolver);
             for (ResolvedValueDeclaration decl : sb.getSymbolDeclarations()) {
                 if (decl.getName().equals(name)) {
+                    if (!parameter.getType().isUnknownType()
+                            && !parameter.getType().isVarType()) {
+                        return Optional.of(new Value(decl.getType(), name));
+                    }
                     Node parentNode = demandParentNode(wrappedNode, IS_NOT_ENCLOSED_EXPR);
                     if (parentNode instanceof MethodCallExpr) {
                         final int position = index;

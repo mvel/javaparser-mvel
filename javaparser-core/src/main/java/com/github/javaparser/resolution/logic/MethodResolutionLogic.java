@@ -231,13 +231,15 @@ public class MethodResolutionLogic {
             boolean isAssignableWithoutSubstitution = expectedDeclaredType.isAssignableBy(actualArgumentType)
                     || (methodDeclaration.getParam(i).isVariadic()
                             && convertToVariadicParameter(expectedDeclaredType).isAssignableBy(actualArgumentType));
+            // The parameter of a lambda is as any other variable of that type
+            ResolvedType argumentType = actualArgumentType.isConstraint()
+                    ? actualArgumentType.asConstraintType().getBound()
+                    : actualArgumentType;
             if (!isAssignableWithoutSubstitution
                     && expectedDeclaredType.isReferenceType()
-                    && actualArgumentType.isReferenceType()) {
+                    && argumentType.isReferenceType()) {
                 isAssignableWithoutSubstitution = isAssignableMatchTypeParameters(
-                        expectedDeclaredType.asReferenceType(),
-                        actualArgumentType.asReferenceType(),
-                        matchedParameters);
+                        expectedDeclaredType.asReferenceType(), argumentType.asReferenceType(), matchedParameters);
             }
             if (!isAssignableWithoutSubstitution && expectedDeclaredType.isArray() && actualArgumentType.isArray()) {
                 // e.g. the variable arity parameter Class<T>... with an argument of type Class<String>

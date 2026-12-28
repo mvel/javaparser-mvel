@@ -43,6 +43,7 @@ import com.github.javaparser.resolution.types.*;
 import com.github.javaparser.resolution.types.parametrization.TypeParameterSubstitution;
 import com.github.javaparser.symbolsolver.javaparsermodel.CallTypes;
 import com.github.javaparser.symbolsolver.javaparsermodel.JavaParserFacade;
+import com.github.javaparser.symbolsolver.resolution.typeinference.FunctionArguments;
 import com.github.javaparser.symbolsolver.resolution.typeinference.MethodInference;
 import java.util.*;
 import java.util.stream.Collectors;
@@ -326,7 +327,7 @@ public class MethodCallExprContext extends ExpressionContext<MethodCallExpr> {
             if ("new".equals(ref.getIdentifier())) {
                 // Constructor reference X::new always returns the constructed type X
                 try {
-                    actualReturnType = JavaParserFacade.get(typeSolver).getType(ref.getScope());
+                    actualReturnType = FunctionArguments.typeOfScope(ref, JavaParserFacade.get(typeSolver));
                 } catch (Exception e) {
                     // Unable to resolve the constructed type — skip this argument
                 }

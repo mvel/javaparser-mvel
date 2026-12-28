@@ -206,6 +206,100 @@ class LambdaParametersTest {
     // ---- var
 
     @Test
+    void referencesToMethodsAndConstructorsWithoutTypeArguments() {
+        assertTypes(
+                "var d = l.stream().collect(Collectors.toCollection(ArrayDeque::new)); d.size();",
+                "d",
+                "ArrayDeque<String>",
+                "ArrayDeque::new",
+                "Supplier<ArrayDeque<String>>",
+                "Collectors.toCollection(ArrayDeque::new)",
+                "Collector<String, ?, ArrayDeque<String>>");
+        // The type parameter of the referenced method has the same name as the one of the result
+        assertTypes(
+                "Object o = Collector.of(LinkedHashSet::new, (s, e) -> { }, (x, y) -> x,"
+                        + " (Set<Integer> r) -> r.size());",
+                "LinkedHashSet::new",
+                "Supplier<Set<Integer>>",
+                "x",
+                "Set<Integer>");
+        assertTypes(
+                "var c = Collector.of(Collections::<String>emptyList, (s, e) -> { }, (x, y) -> x); c.hashCode();",
+                "x",
+                "List<String>");
+    }
+
+    @Test
+    void lambdasThatReturnADiamond() {
+        assertTypes(
+                "var m = l.stream().collect(Collectors.groupingBy(s -> s.length(), () -> new TreeMap<>(),"
+                        + " Collectors.toList())); m.size();",
+                "m",
+                "TreeMap<Integer, List<String>>",
+                "s",
+                "String",
+                "new TreeMap<>()",
+                "TreeMap<Integer, List<String>>",
+                "() -> new TreeMap<>()",
+                "Supplier<TreeMap<Integer, List<String>>>",
+                "Collectors.toList()",
+                "Collector<String, ?, List<String>>");
+        assertTypes(
+                "var m = l.stream().collect(Collectors.toMap(s -> s, s -> s.length(), (x, y) -> x + y,"
+                        + " () -> { return new TreeMap<>(); })); m.size();",
+                "m",
+                "TreeMap<String, Integer>",
+                "x",
+                "Integer",
+                "new TreeMap<>()",
+                "TreeMap<String, Integer>");
+        assertTypes(
+                "var c = l.stream().collect(Collectors.toCollection(() -> b ? new TreeSet<>() : (new TreeSet<>())));"
+                        + " c.first();",
+                "c",
+                "TreeSet<String>",
+                "c.first()",
+                "String",
+                "b ? new TreeSet<>() : (new TreeSet<>())",
+                "TreeSet<String>");
+        assertTypes(
+                "Map<String, List<Integer>> m = null; m.computeIfAbsent(\"\", k -> new ArrayList<>(k.length())).add(1);",
+                "k",
+                "String",
+                "new ArrayList<>(k.length())",
+                "ArrayList<Integer>",
+                "m.computeIfAbsent(\"\", k -> new ArrayList<>(k.length()))",
+                "List<Integer>");
+        assertTypes(
+                "ThreadLocal<List<String>> t = ThreadLocal.withInitial(() -> new ArrayList<>());",
+                "new ArrayList<>()",
+                "ArrayList<String>");
+    }
+
+    @Test
+    void declaredParametersOfALambdaThatReturnsADiamond() {
+        // The type of z does not depend on the call, whose type depends on the one of z
+        assertTypes(
+                "Object o = Collector.of(LinkedList::new, (q, s) -> { }, (x, y) -> x,"
+                        + " (Deque<Integer> z) -> new ArrayList<>(z));",
+                "z",
+                "Deque<Integer>",
+                "new ArrayList<>(z)",
+                "ArrayList<Integer>",
+                "x",
+                "Deque<Integer>");
+    }
+
+    @Test
+    void parameterOfALambdaAsAnArgument() {
+        assertTypes(
+                "class M<E> extends ArrayList<E> { } M<Integer> n = null;"
+                        + " Object o = Stream.of(n).reduce((p, q) -> { p.addAll(q); return p; });",
+                "p.addAll(q)",
+                "boolean");
+    }
+
+    @Test
     void parametersWithVar() {
         assertTypes(
                 "Function<String, Integer> f = (var s) -> s.length();",
