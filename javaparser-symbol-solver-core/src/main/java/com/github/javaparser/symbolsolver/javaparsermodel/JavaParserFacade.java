@@ -486,6 +486,17 @@ public class JavaParserFacade {
     }
 
     /**
+     * The types that the diamond of a class instance creation, and the constructor, stand for in the place where it is.
+     * The ones that are not known are missing.
+     */
+    TypeParameterSubstitution solveDiamondWithTarget(ObjectCreationExpr creation) {
+        return contextual(
+                ResolvedTypesCache.ContextualKind.METHOD_WITH_TARGET,
+                creation,
+                () -> CallTypes.typeArgumentsOfDiamond(creation, typeSolver));
+    }
+
+    /**
      * The method with the types that follow from the arguments only.
      */
     MethodUsage solveMethodWithoutTarget(MethodCallExpr call) {
@@ -506,7 +517,7 @@ public class JavaParserFacade {
     }
 
     @SuppressWarnings("unchecked")
-    private <T> T contextual(ResolvedTypesCache.ContextualKind kind, MethodCallExpr call, Supplier<T> compute) {
+    private <T> T contextual(ResolvedTypesCache.ContextualKind kind, Expression call, Supplier<T> compute) {
         Object known = resolvedTypes.getContextual(kind, call);
         if (known != null) {
             return (T) known;

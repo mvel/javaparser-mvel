@@ -195,6 +195,63 @@ public final class MethodInference {
         return result.size() == classTypeParameters.size() ? Optional.of(result) : Optional.empty();
     }
 
+    /**
+     * Infers the type arguments of a diamond considering also where the object goes, as in
+     * {@code List<Object> list = new ArrayList<>(List.of(""))}.
+     *
+     * @param type the class that is created
+     * @param constructor nothing if there is none, as for an anonymous class that implements an interface
+     * @param targetType the type of what the object is assigned to, or null if it is not known
+     * @return the types of the type parameters of the class and of the constructor, without the ones that are not known,
+     * or nothing if the target type does not fit the arguments
+     */
+    public static Optional<TypeParameterSubstitution> inferDiamondWithTarget(
+            ObjectCreationExpr creation,
+            ResolvedReferenceTypeDeclaration type,
+            Optional<ResolvedConstructorDeclaration> constructor,
+            List<ResolvedType> argumentTypes,
+            ResolvedType targetType,
+            TypeSolver typeSolver) {
+        List<ResolvedTypeParameterDeclaration> typeParameters =
+                constructor.map(MethodInference::typeParametersOfDiamond).orElseGet(type::getTypeParameters);
+        InferenceContext context = of(typeParameters, typeSolver);
+        constructor.ifPresent(declaration -> addArguments(
+                context,
+                declaration,
+                typeParameters,
+                context::addSingle,
+                argumentTypes,
+                creation.getArguments(),
+                true,
+                typeSolver));
+        if (targetType != null) {
+            context.addActualType(targetType, context.addSingle(ReferenceTypeImpl.undeterminedParameters(type)));
+        }
+        context.incorporate();
+        context.determineFreeVariables();
+        if (!context.isConsistent()) {
+            return Optional.empty();
+        }
+        boolean isInside = isInside(type, Collections.singletonList(creation));
+        TypeParameterSubstitution substitution = new TypeParameterSubstitution();
+        for (ResolvedTypeParameterDeclaration typeParameter : typeParameters) {
+            // The object is not created with a wildcard. If there is one it comes from an argument, whose type is
+            // captured.
+            Optional<ResolvedType> inferredType =
+                    context.getInferredType(typeParameter).filter(inferred -> !inferred.isWildcard());
+            List<ResolvedTypeParameterDeclaration> self = Collections.singletonList(typeParameter);
+            if (inferredType.isPresent()) {
+                substitution.add(typeParameter, inferredType.get());
+            } else if (isInside
+                    && (targetType != null && targetType.mention(self)
+                            || argumentTypes.stream().anyMatch(argumentType -> argumentType.mention(self)))) {
+                // Node<E> node = new Node<>() in the class Node<E>
+                substitution.add(typeParameter, new ResolvedTypeVariable(typeParameter));
+            }
+        }
+        return Optional.of(substitution);
+    }
+
     private static boolean isInside(ResolvedReferenceTypeDeclaration declaration, List<Expression> arguments) {
         return declaration
                 .toAst()
@@ -283,7 +340,10 @@ public final class MethodInference {
         if (expression.isObjectCreationExpr()
                 && expression.asObjectCreationExpr().getType().isUsingDiamondOperator()
                 && argumentType.isReferenceType()
-                && !argumentType.asReferenceType().isRawType()) {
+                && (!argumentType.asReferenceType().isRawType()
+                        || withCalls
+                                && expression.asObjectCreationExpr().getArguments().stream()
+                                        .noneMatch(MethodInference::hasFunction))) {
             // In max(new ArrayList<>(integers), number) the list can be a List<Number>
             ObjectCreationExpr creation = expression.asObjectCreationExpr();
             SymbolReference<ResolvedConstructorDeclaration> constructor =
@@ -347,7 +407,10 @@ public final class MethodInference {
                                 && (!type.asWildcard().isBounded()
                                         || type.asWildcard().isExtends()))
                 || !argumentType.asReferenceType().typeParametersValues().stream()
-                        .allMatch(type -> type.isReferenceType() && !mentionsTypes(type));
+                        .allMatch(type -> type.isReferenceType()
+                                && !mentionsTypes(type)
+                                // It can come from a diamond, whose type arguments are not known yet
+                                && !type.asReferenceType().isRawType());
     }
 
     private static boolean mentionsTypes(ResolvedType type) {
