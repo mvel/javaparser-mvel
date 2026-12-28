@@ -193,14 +193,36 @@ public final class TargetTypes {
         return Optional.empty();
     }
 
-    /** The target type of a lambda, also if it is an argument of a method call. */
-    private static Optional<ResolvedType> ofLambda(LambdaExpr lambda, boolean withLambdas, TypeSolver typeSolver) {
+    /**
+     * What gives a type to the parameters of a lambda. It follows from what the other lambdas of the same call return, if
+     * it is not known without them (JLS 18.5.2.2), as in {@code toMap(s -> s, s -> s.length(), (m, n) -> m + n)}.
+     */
+    public static Optional<ResolvedType> ofLambda(LambdaExpr lambda, TypeSolver typeSolver) {
+        Optional<ResolvedType> type = ofLambda(lambda, false, typeSolver);
+        Node argument = argumentOf(lambda);
+        Node parent = argument.getParentNode().orElse(null);
+        if (!type.isPresent() || !(parent instanceof MethodCallExpr || CallTypes.isDiamond(parent))) {
+            return type;
+        }
+        return Optional.of(
+                CallTypes.withOtherLambdas((Expression) parent, (Expression) argument, type.get(), typeSolver));
+    }
+
+    /** The expression that is passed if the lambda is, as in {@code f(b ? (s -> 1) : null)}. */
+    private static Node argumentOf(LambdaExpr lambda) {
         Node argument = lambda;
         Node parent = argument.getParentNode().orElse(null);
-        while (parent instanceof EnclosedExpr) {
+        while (parent instanceof EnclosedExpr || parent instanceof ConditionalExpr) {
             argument = parent;
             parent = argument.getParentNode().orElse(null);
         }
+        return argument;
+    }
+
+    /** The target type of a lambda, also if it is an argument of a method call. */
+    private static Optional<ResolvedType> ofLambda(LambdaExpr lambda, boolean withLambdas, TypeSolver typeSolver) {
+        Node argument = argumentOf(lambda);
+        Node parent = argument.getParentNode().orElse(null);
         if (!(parent instanceof MethodCallExpr)) {
             return of(lambda, withLambdas, typeSolver);
         }
@@ -212,7 +234,10 @@ public final class TargetTypes {
         if (position == arguments.size()) {
             return Optional.empty();
         }
-        MethodUsage method = JavaParserFacade.get(typeSolver).solveMethodAsUsage((MethodCallExpr) parent);
+        JavaParserFacade facade = JavaParserFacade.get(typeSolver);
+        MethodUsage method = withLambdas
+                ? facade.solveMethodWithTarget((MethodCallExpr) parent)
+                : facade.solveMethodForLambdas((MethodCallExpr) parent);
         ResolvedType type = MethodResolutionLogic.getMethodUsageExplicitAndVariadicParameterType(method, position);
         return Optional.ofNullable(
                 type != null && type.isArray() ? type.asArrayType().getComponentType() : type);

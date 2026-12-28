@@ -21,7 +21,6 @@
 
 package com.github.javaparser.symbolsolver.javaparsermodel.contexts;
 
-import static com.github.javaparser.ast.expr.Expression.EXCLUDE_ENCLOSED_EXPR;
 import static com.github.javaparser.ast.expr.Expression.IS_NOT_ENCLOSED_EXPR;
 import static com.github.javaparser.resolution.Navigator.demandParentNode;
 
@@ -29,19 +28,15 @@ import com.github.javaparser.ast.Node;
 import com.github.javaparser.ast.body.Parameter;
 import com.github.javaparser.ast.expr.LambdaExpr;
 import com.github.javaparser.ast.expr.MethodCallExpr;
-import com.github.javaparser.resolution.MethodUsage;
 import com.github.javaparser.resolution.SymbolDeclarator;
 import com.github.javaparser.resolution.TypeSolver;
 import com.github.javaparser.resolution.declarations.ResolvedMethodDeclaration;
 import com.github.javaparser.resolution.declarations.ResolvedValueDeclaration;
 import com.github.javaparser.resolution.logic.FunctionalInterfaceLogic;
-import com.github.javaparser.resolution.logic.InferenceContext;
-import com.github.javaparser.resolution.logic.MethodResolutionLogic;
 import com.github.javaparser.resolution.model.SymbolReference;
 import com.github.javaparser.resolution.model.Value;
 import com.github.javaparser.resolution.types.ResolvedLambdaConstraintType;
 import com.github.javaparser.resolution.types.ResolvedType;
-import com.github.javaparser.symbolsolver.javaparsermodel.JavaParserFacade;
 import com.github.javaparser.symbolsolver.javaparsermodel.JavaParserFactory;
 import com.github.javaparser.symbolsolver.javaparsermodel.TargetTypes;
 import java.util.*;
@@ -65,167 +60,13 @@ public class LambdaExprContext extends ExpressionContext<LambdaExpr> {
                 if (decl.getName().equals(name)) {
                     Node parentNode = demandParentNode(wrappedNode, IS_NOT_ENCLOSED_EXPR);
                     if (parentNode instanceof MethodCallExpr) {
-                        MethodCallExpr methodCallExpr = (MethodCallExpr) parentNode;
-                        MethodUsage methodUsage =
-                                JavaParserFacade.get(typeSolver).solveMethodAsUsage(methodCallExpr);
-                        int i = methodCallExpr.getArgumentPosition(wrappedNode, EXCLUDE_ENCLOSED_EXPR);
-                        ResolvedType lambdaOrVarargsType =
-                                MethodResolutionLogic.getMethodUsageExplicitAndVariadicParameterType(methodUsage, i);
-                        ResolvedType lambdaType;
-                        // It's possible that the lambda may be used as a vararg, in which case the resolved type will
-                        // be an array type. In this case, the component type should be used instead when finding the
-                        // functional method below.
-                        if (lambdaOrVarargsType.isArray()) {
-                            lambdaType = lambdaOrVarargsType.asArrayType().getComponentType();
-                        } else {
-                            lambdaType = lambdaOrVarargsType;
-                        }
-
-                        // Get the functional method in order for us to resolve it's type arguments properly
-                        Optional<MethodUsage> functionalMethodOpt =
-                                FunctionalInterfaceLogic.getParametrizedFunctionalMethod(lambdaType);
-                        if (functionalMethodOpt.isPresent()) {
-                            MethodUsage functionalMethod = functionalMethodOpt.get();
-                            InferenceContext inferenceContext = new InferenceContext(typeSolver);
-
-                            // --- Outer-context type parameter inference for static generic methods ---
-                            //
-                            // For instance method calls (e.g. stream.map(lambda)), JavaParser can
-                            // substitute the scope's concrete type arguments (e.g. A from Stream<A>)
-                            // into the functional interface type, giving the lambda parameter a
-                            // concrete type directly.
-                            //
-                            // For static generic method calls (e.g. Comparator.comparing(lambda)),
-                            // there is no receiver instance, so the method's own type parameters
-                            // (e.g. T in `comparing`) are left as unresolved type variables.
-                            // The only way to determine T is from the context in which the result
-                            // is consumed — i.e., the outer call that receives the static method's
-                            // return value.
-                            //
-                            // Example:
-                            //   stream.sorted(Comparator.comparing(a -> a.getName()))
-                            //
-                            // Here `methodCallExpr` is `Comparator.comparing(lambda)` and
-                            // `outerCall` is `stream.sorted(...)`. The outer method `sorted`
-                            // declares its parameter as `Comparator<? super T_stream>`, where
-                            // T_stream is the stream element type. After substituting the scope
-                            // type (Stream<A>), the expected parameter type becomes
-                            // `Comparator<? super A>`. Registering the pair
-                            //   (comparing's return type `Comparator<T>`) ↔ (`Comparator<? super A>`)
-                            // into the inference context lets the engine infer T → `? super A`,
-                            // which is sufficient to look up methods on A (getName(), getId(), …).
-                            //
-                            // We wrap this in try/catch so that any failure here (e.g. the outer
-                            // call cannot be resolved, or there are multiple overloads) is silently
-                            // ignored — the existing inference based on the functional interface
-                            // alone will still run, and will produce T → Object (usable as a
-                            // fallback) instead of crashing.
-                            try {
-                                Node outerNode = demandParentNode(methodCallExpr, IS_NOT_ENCLOSED_EXPR);
-                                if (outerNode instanceof MethodCallExpr) {
-                                    MethodCallExpr outerCall = (MethodCallExpr) outerNode;
-                                    // Find the position of methodCallExpr in the outer call's arguments
-                                    // so we can retrieve the corresponding formal parameter type.
-                                    int outerArgPos = -1;
-                                    for (int k = 0; k < outerCall.getArguments().size(); k++) {
-                                        if (outerCall.getArguments().get(k) == methodCallExpr) {
-                                            outerArgPos = k;
-                                            break;
-                                        }
-                                    }
-                                    // We only attempt inference when the outer call has an explicit
-                                    // receiver scope (e.g. `stream.sorted(...)`). Without a scope we
-                                    // cannot obtain the concrete type arguments that would let us
-                                    // substitute the outer method's type parameters.
-                                    if (outerArgPos >= 0 && outerCall.hasScope()) {
-                                        ResolvedType outerScopeType = JavaParserFacade.get(typeSolver)
-                                                .getType(outerCall.getScope().get());
-                                        if (outerScopeType.isReferenceType()) {
-                                            String outerMethodName = outerCall.getNameAsString();
-                                            int outerArgCount =
-                                                    outerCall.getArguments().size();
-                                            final int fOuterArgPos = outerArgPos;
-                                            final ResolvedType fOuterScopeType = outerScopeType;
-                                            // getTypeDeclaration().getAllMethods() returns MethodUsage objects
-                                            // whose parameter types still carry the type declaration's own
-                                            // type parameters (e.g. Stream<T_stream>), not yet substituted
-                                            // with the concrete arguments (e.g. Stream<A>). We apply
-                                            // useThisTypeParametersOnTheGivenType() below to perform that
-                                            // substitution using the outer scope's concrete type arguments.
-                                            outerScopeType
-                                                    .asReferenceType()
-                                                    .getTypeDeclaration()
-                                                    .ifPresent(outerDecl -> {
-                                                        for (MethodUsage mu : outerDecl.getAllMethods()) {
-                                                            if (mu.getName().equals(outerMethodName)
-                                                                    && mu.getNoParams() == outerArgCount) {
-                                                                // Raw parameter type from the type declaration,
-                                                                // e.g. `Comparator<? super T_stream>` for sorted.
-                                                                ResolvedType rawType =
-                                                                        MethodResolutionLogic
-                                                                                .getMethodUsageExplicitAndVariadicParameterType(
-                                                                                        mu, fOuterArgPos);
-                                                                // Substitute the outer scope's concrete type
-                                                                // arguments (e.g. T_stream → A for Stream<A>),
-                                                                // yielding the expected type `Comparator<? super A>`.
-                                                                ResolvedType expectedType = fOuterScopeType
-                                                                        .asReferenceType()
-                                                                        .useThisTypeParametersOnTheGivenType(rawType);
-                                                                // Register the pair in the inference context:
-                                                                //   comparing's return type `Comparator<T>`
-                                                                //   ↔ expected type `Comparator<? super A>`
-                                                                // This lets the engine resolve T → `? super A`,
-                                                                // whose bound (A) is the concrete element type.
-                                                                inferenceContext.addPair(
-                                                                        methodUsage.returnType(), expectedType);
-                                                                break;
-                                                            }
-                                                        }
-                                                    });
-                                        }
-                                    }
-                                }
-                            } catch (Exception ignored) {
-                            }
-
-                            // Find the position of this lambda argument
-                            boolean found = false;
-                            int lambdaParamIndex;
-                            for (lambdaParamIndex = 0;
-                                    lambdaParamIndex
-                                            < wrappedNode.getParameters().size();
-                                    lambdaParamIndex++) {
-                                if (wrappedNode
-                                        .getParameter(lambdaParamIndex)
-                                        .getName()
-                                        .getIdentifier()
-                                        .equals(name)) {
-                                    found = true;
-                                    break;
-                                }
-                            }
-                            if (!found) {
-                                return Optional.empty();
-                            }
-
-                            // Now resolve the argument type using the inference context
-                            ResolvedType argType = inferenceContext.resolve(
-                                    inferenceContext.addSingle(functionalMethod.getParamType(lambdaParamIndex)));
-
-                            ResolvedLambdaConstraintType conType;
-                            if (argType.isWildcard()) {
-                                conType = ResolvedLambdaConstraintType.bound(
-                                        argType.asWildcard().getBoundedType());
-                            } else {
-                                conType = ResolvedLambdaConstraintType.bound(argType);
-                            }
-                            Value value = new Value(conType, name);
-                            return Optional.of(value);
-                        }
-                        return Optional.empty();
+                        final int position = index;
+                        return TargetTypes.ofLambda(wrappedNode, typeSolver)
+                                .flatMap(type -> solveLambdaParameter(type, position))
+                                .map(type -> new Value(ResolvedLambdaConstraintType.bound(type), name));
                     }
                     // Otherwise the functional interface is the one expected by the context of the lambda
-                    Optional<ResolvedType> targetType = TargetTypes.of(wrappedNode, typeSolver);
+                    Optional<ResolvedType> targetType = TargetTypes.ofLambda(wrappedNode, typeSolver);
                     if (targetType.isPresent()) {
                         return Optional.of(solveLambdaParameter(targetType.get(), index)
                                 .map(type -> new Value(type, name))

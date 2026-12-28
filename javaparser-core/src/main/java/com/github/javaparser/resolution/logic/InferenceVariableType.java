@@ -28,6 +28,7 @@ import com.github.javaparser.resolution.types.ResolvedTypeVariable;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Deque;
 import java.util.EnumMap;
 import java.util.HashSet;
@@ -176,6 +177,12 @@ public class InferenceVariableType implements ResolvedType {
      */
     boolean isFree() {
         return resolvedBounds(new HashSet<>()).values().stream().allMatch(Set::isEmpty);
+    }
+
+    boolean isSameAsOneOf(Collection<InferenceVariableType> variables) {
+        Set<InferenceVariableType> same = new LinkedHashSet<>();
+        addEqualVariables(same, new HashSet<>());
+        return same.stream().anyMatch(variables::contains);
     }
 
     int numberOfBounds() {

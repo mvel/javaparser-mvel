@@ -32,6 +32,7 @@ import com.github.javaparser.resolution.declarations.ResolvedMethodLikeDeclarati
 import com.github.javaparser.resolution.declarations.ResolvedParameterDeclaration;
 import com.github.javaparser.resolution.declarations.ResolvedReferenceTypeDeclaration;
 import com.github.javaparser.resolution.declarations.ResolvedTypeParameterDeclaration;
+import com.github.javaparser.resolution.logic.ConflictingGenericTypesException;
 import com.github.javaparser.resolution.logic.InferenceContext;
 import com.github.javaparser.resolution.model.LambdaArgumentTypePlaceholder;
 import com.github.javaparser.resolution.model.SymbolReference;
@@ -104,7 +105,8 @@ public final class MethodInference {
      * @param method the method with the types that follow from its arguments
      * @param targetType the type of what the result is assigned to, or null if it is not known. What remains free in the
      *                   arguments, or in the result, gets a type anyway, as in {@code var list = List.of()}.
-     * @param withLambdas false to not consider the lambdas passed to diamonds whose parameters do not have a type yet
+     * @param isPartial true if more about the result will be known later: then nothing that is free gets a type
+     * @param withLambdas false to not consider the lambdas whose parameters do not have a type yet
      * @return nothing if the target type does not fit the arguments
      */
     public static Optional<MethodUsage> inferWithTarget(
@@ -112,6 +114,7 @@ public final class MethodInference {
             List<ResolvedType> argumentTypes,
             List<Expression> arguments,
             ResolvedType targetType,
+            boolean isPartial,
             boolean withLambdas,
             TypeSolver typeSolver) {
         ResolvedMethodDeclaration declaration = method.getDeclaration();
@@ -136,14 +139,23 @@ public final class MethodInference {
                         .getValueBySignature(typeParameter.getQualifiedName())
                         .isPresent())
                 .collect(Collectors.toList());
-        if (targetType != null) {
-            context.addActualType(targetType, withInferenceVariables.apply(declaration.getReturnType()));
+        try {
+            if (targetType != null) {
+                context.addActualType(targetType, withInferenceVariables.apply(declaration.getReturnType()));
+            }
+            if (!isPartial) {
+                addDeclaredBounds(context, typeParameters, withInferenceVariables);
+            }
+            context.incorporate();
+        } catch (ConflictingGenericTypesException e) {
+            return Optional.empty();
         }
-        context.incorporate();
         for (ResolvedTypeParameterDeclaration typeParameter : knownOtherwise) {
             context.markAsNotFree(context.addSingle(new ResolvedTypeVariable(typeParameter)));
         }
-        context.determineFreeVariables();
+        if (!isPartial) {
+            context.determineFreeVariables();
+        }
         if (!context.isConsistent()) {
             return Optional.empty();
         }
@@ -234,10 +246,14 @@ public final class MethodInference {
                 true,
                 withLambdas,
                 typeSolver));
-        if (targetType != null) {
-            context.addActualType(targetType, context.addSingle(ReferenceTypeImpl.undeterminedParameters(type)));
+        try {
+            if (targetType != null) {
+                context.addActualType(targetType, context.addSingle(ReferenceTypeImpl.undeterminedParameters(type)));
+            }
+            context.incorporate();
+        } catch (ConflictingGenericTypesException e) {
+            return Optional.empty();
         }
-        context.incorporate();
         context.determineFreeVariables();
         if (!context.isConsistent()) {
             return Optional.empty();
@@ -261,6 +277,62 @@ public final class MethodInference {
             }
         }
         return Optional.of(substitution);
+    }
+
+    /**
+     * In {@code <K, M extends Map<K, String>> M index(Supplier<M> map, K key)} the bound tells what is the K of the map
+     * that is created by {@code TreeMap::new} (JLS 18.1.3).
+     */
+    private static void addDeclaredBounds(
+            InferenceContext context,
+            List<ResolvedTypeParameterDeclaration> typeParameters,
+            UnaryOperator<ResolvedType> withInferenceVariables) {
+        for (ResolvedTypeParameterDeclaration typeParameter : typeParameters) {
+            for (ResolvedTypeParameterDeclaration.Bound bound : typeParameter.getBounds()) {
+                if (bound.isExtends()
+                        && bound.getType().isReferenceType()
+                        && bound.getType().mention(typeParameters)
+                        && !bound.getType().mention(Collections.singletonList(typeParameter))) {
+                    context.addActualType(
+                            withInferenceVariables.apply(bound.getType()),
+                            withInferenceVariables.apply(new ResolvedTypeVariable(typeParameter)));
+                }
+            }
+        }
+    }
+
+    /**
+     * @param arguments some arguments of a call, that are lambdas whose parameters are known, or that contain lambdas
+     * @param types the types of the parameters that they are passed to
+     * @return what they say about the type parameters
+     */
+    public static TypeParameterSubstitution inferFromLambdas(
+            List<ResolvedTypeParameterDeclaration> typeParameters,
+            List<Expression> arguments,
+            List<ResolvedType> types,
+            TypeSolver typeSolver) {
+        InferenceContext context = of(typeParameters, typeSolver);
+        TypeParameterSubstitution result = new TypeParameterSubstitution();
+        try {
+            for (int i = 0; i < arguments.size(); i++) {
+                Expression argument = arguments.get(i);
+                ResolvedType formalType = context.addSingle(types.get(i));
+                if (hasFunction(argument)) {
+                    FunctionArguments.add(context, argument, formalType, true, true, typeSolver);
+                } else {
+                    ResolvedType type = JavaParserFacade.get(typeSolver).getType(argument);
+                    context.addActualType(
+                            formalType, typeOfArgument(context, argument, type, types.get(i), true, true, typeSolver));
+                }
+            }
+            context.incorporate();
+        } catch (ConflictingGenericTypesException e) {
+            return result;
+        }
+        for (ResolvedTypeParameterDeclaration typeParameter : typeParameters) {
+            context.getInferredType(typeParameter).ifPresent(type -> result.add(typeParameter, type));
+        }
+        return result;
     }
 
     private static boolean isMentioned(
@@ -331,7 +403,7 @@ public final class MethodInference {
     /**
      * @param withInferenceVariables replaces the type parameters in the types of the parameters
      * @param withCalls true to infer also the type parameters of the calls among the arguments
-     * @param withLambdas false to not consider the lambdas passed to diamonds whose parameters do not have a type yet
+     * @param withLambdas false to not consider the lambdas whose parameters do not have a type yet
      */
     private static void addArguments(
             InferenceContext context,
@@ -354,9 +426,12 @@ public final class MethodInference {
             if (!formalType.mention(typeParameters)) {
                 continue;
             }
-            if (i < arguments.size()
-                    && method instanceof ResolvedConstructorDeclaration
-                    && hasFunction(arguments.get(i))) {
+            boolean isFunction = i < arguments.size() && hasFunction(arguments.get(i));
+            if (isFunction && !withCalls && !(method instanceof ResolvedConstructorDeclaration)) {
+                // What it returns is in its type, if it is already known
+                FunctionArguments.addDeclaredParameters(
+                        context, arguments.get(i), withInferenceVariables.apply(formalType), typeSolver);
+            } else if (isFunction) {
                 FunctionArguments.add(
                         context,
                         arguments.get(i),
@@ -365,9 +440,6 @@ public final class MethodInference {
                         withLambdas,
                         typeSolver);
                 continue;
-            }
-            if (i < arguments.size() && withCalls && hasFunction(arguments.get(i))) {
-                context.markAsNotFree(withInferenceVariables.apply(formalType));
             }
             if (i < arguments.size()) {
                 argumentType = typeOfArgument(
@@ -527,6 +599,7 @@ public final class MethodInference {
                     .filter(type -> context.resolve(variable.b).isTypeVariable())
                     .ifPresent(type -> context.addActualType(variable.b, type));
         }
+        addDeclaredBounds(context, typeParameters, withInferenceVariables);
         return withInferenceVariables.apply(declaration.getReturnType());
     }
 
@@ -553,7 +626,7 @@ public final class MethodInference {
         return inferenceVariables.apply(ReferenceTypeImpl.undeterminedParameters(constructor.declaringType()));
     }
 
-    private static List<ResolvedTypeParameterDeclaration> typeParametersOfDiamond(
+    public static List<ResolvedTypeParameterDeclaration> typeParametersOfDiamond(
             ResolvedConstructorDeclaration constructor) {
         List<ResolvedTypeParameterDeclaration> typeParameters =
                 new ArrayList<>(constructor.declaringType().getTypeParameters());

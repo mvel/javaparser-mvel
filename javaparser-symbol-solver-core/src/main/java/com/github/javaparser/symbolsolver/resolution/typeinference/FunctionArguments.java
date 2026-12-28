@@ -28,6 +28,7 @@ import com.github.javaparser.ast.expr.LambdaExpr;
 import com.github.javaparser.ast.expr.MethodReferenceExpr;
 import com.github.javaparser.resolution.MethodUsage;
 import com.github.javaparser.resolution.TypeSolver;
+import com.github.javaparser.resolution.declarations.ResolvedConstructorDeclaration;
 import com.github.javaparser.resolution.declarations.ResolvedMethodDeclaration;
 import com.github.javaparser.resolution.declarations.ResolvedReferenceTypeDeclaration;
 import com.github.javaparser.resolution.logic.ConflictingGenericTypesException;
@@ -35,6 +36,7 @@ import com.github.javaparser.resolution.logic.FunctionalInterfaceLogic;
 import com.github.javaparser.resolution.logic.InferenceContext;
 import com.github.javaparser.resolution.model.typesystem.ReferenceTypeImpl;
 import com.github.javaparser.resolution.types.ResolvedType;
+import com.github.javaparser.resolution.types.parametrization.TypeParameterSubstitution;
 import com.github.javaparser.symbolsolver.javaparsermodel.JavaParserFacade;
 import com.github.javaparser.symbolsolver.javaparsermodel.LambdaBodies;
 import java.util.Collections;
@@ -51,14 +53,14 @@ import java.util.stream.Collectors;
  * {@code new Pair<>("", s -> s.length())}. Hence there are two steps: the first one does not consider such lambdas, and
  * gives the types to their parameters.
  */
-final class FunctionArguments {
+public final class FunctionArguments {
 
     private FunctionArguments() {}
 
     /**
      * Is there, anywhere in the node, a lambda or a method reference that needs the types of its parameters?
      */
-    static boolean needsParameterTypes(Node node) {
+    public static boolean needsParameterTypes(Node node) {
         return node.findFirst(
                         Expression.class,
                         expression -> expression.isMethodReferenceExpr()
@@ -95,6 +97,32 @@ final class FunctionArguments {
         }
     }
 
+    /**
+     * Considers only the types that the parameters of the lambdas are declared with.
+     */
+    static void addDeclaredParameters(
+            InferenceContext context, Expression argument, ResolvedType formalType, TypeSolver typeSolver) {
+        if (argument.isEnclosedExpr()) {
+            addDeclaredParameters(context, argument.asEnclosedExpr().getInner(), formalType, typeSolver);
+        } else if (argument.isLambdaExpr()) {
+            FunctionalInterfaceLogic.getParametrizedFunctionalMethod(formalType)
+                    .filter(method -> method.getNoParams()
+                            == argument.asLambdaExpr().getParameters().size())
+                    .ifPresent(method -> addDeclaredParameters(
+                            context, argument.asLambdaExpr(), method, JavaParserFacade.get(typeSolver)));
+        }
+    }
+
+    private static void addDeclaredParameters(
+            InferenceContext context, LambdaExpr lambda, MethodUsage method, JavaParserFacade facade) {
+        for (int i = 0; i < lambda.getParameters().size(); i++) {
+            Parameter parameter = lambda.getParameter(i);
+            if (!LambdaBodies.isInferredParameterType(parameter.getType())) {
+                context.addSameType(method.getParamType(i), facade.convertToUsage(parameter.getType()));
+            }
+        }
+    }
+
     private static void addLambda(
             InferenceContext context,
             LambdaExpr lambda,
@@ -106,12 +134,7 @@ final class FunctionArguments {
         if (lambda.getParameters().size() != method.getNoParams()) {
             return;
         }
-        for (int i = 0; i < lambda.getParameters().size(); i++) {
-            Parameter parameter = lambda.getParameter(i);
-            if (!parameter.getType().isUnknownType() && !parameter.getType().isVarType()) {
-                context.addSameType(method.getParamType(i), facade.convertToUsage(parameter.getType()));
-            }
-        }
+        addDeclaredParameters(context, lambda, method, facade);
         ResolvedType returnType = boundOf(method.returnType());
         if (returnType.isVoid()) {
             return;
@@ -151,7 +174,7 @@ final class FunctionArguments {
         try {
             if (reference.getIdentifier().equals("new")) {
                 if (!returnType.isVoid()) {
-                    context.addActualType(returnType, createdType(context, reference.getScope(), facade));
+                    context.addActualType(returnType, createdType(context, reference.getScope(), method, facade));
                 }
                 return;
             }
@@ -179,7 +202,8 @@ final class FunctionArguments {
     /**
      * {@code ArrayList::new} is as {@code new ArrayList<>()}
      */
-    private static ResolvedType createdType(InferenceContext context, Expression scope, JavaParserFacade facade) {
+    private static ResolvedType createdType(
+            InferenceContext context, Expression scope, MethodUsage method, JavaParserFacade facade) {
         ResolvedType type =
                 scope.isTypeExpr() ? facade.convertToUsage(scope.asTypeExpr().getType()) : facade.getType(scope);
         if (!type.isReferenceType()
@@ -189,8 +213,25 @@ final class FunctionArguments {
         }
         ResolvedReferenceTypeDeclaration declaration =
                 type.asReferenceType().getTypeDeclaration().get();
-        return context.newInferenceVariables(declaration.getTypeParameters())
-                .apply(ReferenceTypeImpl.undeterminedParameters(declaration));
+        TypeParameterSubstitution typeArguments = context.newInferenceVariables(declaration.getTypeParameters());
+        ResolvedType createdType = typeArguments.apply(ReferenceTypeImpl.undeterminedParameters(declaration));
+        List<ResolvedConstructorDeclaration> constructors = declaration.isInterface()
+                ? Collections.emptyList()
+                : declaration.getConstructors().stream()
+                        .filter(constructor -> constructor.getNumberOfParams() == method.getNoParams())
+                        .filter(constructor -> !constructor.hasVariadicParameter())
+                        .collect(Collectors.toList());
+        if (constructors.size() == 1 && constructors.get(0).getTypeParameters().isEmpty()) {
+            for (int i = 0; i < method.getNoParams(); i++) {
+                context.addActualType(
+                        typeArguments.apply(constructors.get(0).getParam(i).getType()),
+                        boundOf(method.getParamType(i)));
+            }
+        } else if (method.getNoParams() > 0) {
+            // The one that is called depends on types that are not known yet
+            context.markAsNotFree(createdType);
+        }
+        return createdType;
     }
 
     /**
@@ -227,6 +268,18 @@ final class FunctionArguments {
             ResolvedMethodDeclaration referenced,
             JavaParserFacade facade) {
         ResolvedType scope = facade.getType(reference.getScope());
+        TypeParameterSubstitution typeArguments = new TypeParameterSubstitution();
+        boolean isOpen = isTypeWithoutArguments(reference.getScope(), scope, facade);
+        if (isOpen) {
+            // In List::size the list can have any type argument
+            ResolvedReferenceTypeDeclaration declaration =
+                    scope.asReferenceType().getTypeDeclaration().get();
+            typeArguments = context.newInferenceVariables(declaration.getTypeParameters());
+            scope = typeArguments.apply(ReferenceTypeImpl.undeterminedParameters(declaration));
+            isOpen = declaration
+                    .getQualifiedName()
+                    .equals(referenced.declaringType().getQualifiedName());
+        }
         // In String::length the first parameter is what the method is called on
         int offset = method.getNoParams() - referenced.getNumberOfParams();
         if (offset == 1) {
@@ -234,10 +287,26 @@ final class FunctionArguments {
         }
         for (int i = 0; i < referenced.getNumberOfParams(); i++) {
             ResolvedType type = referenced.getParam(i).getType();
-            if (!type.mention(referenced.declaringType().getTypeParameters())) {
-                context.addSuperType(boundOf(method.getParamType(i + offset)), type);
+            if (isOpen || !type.mention(referenced.declaringType().getTypeParameters())) {
+                context.addSuperType(boundOf(method.getParamType(i + offset)), typeArguments.apply(type));
             }
         }
+    }
+
+    private static boolean isTypeWithoutArguments(Expression scope, ResolvedType type, JavaParserFacade facade) {
+        return scope.isTypeExpr()
+                && scope.asTypeExpr().getType().isClassOrInterfaceType()
+                && !scope.asTypeExpr()
+                        .getType()
+                        .asClassOrInterfaceType()
+                        .getTypeArguments()
+                        .isPresent()
+                && !facade.isVariable(scope.asTypeExpr())
+                && type.isReferenceType()
+                && type.asReferenceType()
+                        .getTypeDeclaration()
+                        .filter(declaration -> !declaration.getTypeParameters().isEmpty())
+                        .isPresent();
     }
 
     /**

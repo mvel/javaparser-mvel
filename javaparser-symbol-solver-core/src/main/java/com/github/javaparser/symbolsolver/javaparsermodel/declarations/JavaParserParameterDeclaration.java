@@ -24,13 +24,14 @@ package com.github.javaparser.symbolsolver.javaparsermodel.declarations;
 import com.github.javaparser.ast.Node;
 import com.github.javaparser.ast.body.Parameter;
 import com.github.javaparser.resolution.TypeSolver;
+import com.github.javaparser.resolution.UnsolvedSymbolException;
 import com.github.javaparser.resolution.declarations.ResolvedParameterDeclaration;
 import com.github.javaparser.resolution.model.Value;
 import com.github.javaparser.resolution.types.ResolvedArrayType;
 import com.github.javaparser.resolution.types.ResolvedType;
 import com.github.javaparser.symbolsolver.javaparsermodel.JavaParserFacade;
 import com.github.javaparser.symbolsolver.javaparsermodel.JavaParserFactory;
-import com.github.javaparser.symbolsolver.javaparsermodel.contexts.LambdaExprContext;
+import com.github.javaparser.symbolsolver.javaparsermodel.LambdaBodies;
 import java.util.Optional;
 
 /**
@@ -58,13 +59,12 @@ public class JavaParserParameterDeclaration implements ResolvedParameterDeclarat
 
     @Override
     public ResolvedType getType() {
-        if (wrappedNode.getType().isUnknownType()
-                && JavaParserFactory.getContext(wrappedNode, typeSolver) instanceof LambdaExprContext) {
-            Optional<Value> value = JavaParserFactory.getContext(wrappedNode, typeSolver)
-                    .solveSymbolAsValue(wrappedNode.getNameAsString());
-            if (value.isPresent()) {
-                return value.get().getType();
-            }
+        if (LambdaBodies.isInferredParameterType(wrappedNode.getType())) {
+            return JavaParserFactory.getContext(wrappedNode, typeSolver)
+                    .solveSymbolAsValue(getName())
+                    .map(Value::getType)
+                    .orElseThrow(() ->
+                            new UnsolvedSymbolException("The type of a parameter of a lambda", wrappedNode.toString()));
         }
         ResolvedType res = JavaParserFacade.get(typeSolver).convert(wrappedNode.getType(), wrappedNode);
         if (isVariadic()) {

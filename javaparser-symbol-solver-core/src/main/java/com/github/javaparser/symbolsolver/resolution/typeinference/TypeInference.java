@@ -664,7 +664,7 @@ public class TypeInference {
     }
 
     private boolean isImplicitlyTyped(LambdaExpr lambdaExpr) {
-        return lambdaExpr.getParameters().stream().anyMatch(p -> p.getType().isUnknownType());
+        return !lambdaExpr.isExplicitlyTyped();
     }
 
     private boolean isInexact(MethodReferenceExpr methodReferenceExpr) {

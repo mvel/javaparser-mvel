@@ -223,7 +223,7 @@ public class InferenceContext {
         variables.addAll(inferenceVariableTypes);
         for (InferenceVariableType variable : variables) {
             if (variable.getCorrespondingTp() != null
-                    && !notFree.contains(variable)
+                    && !variable.isSameAsOneOf(notFree)
                     && !isSelfBounded(variable.getCorrespondingTp())
                     && variable.isFree()) {
                 variable.registerEquivalentType(boundOf(variable.getCorrespondingTp()));

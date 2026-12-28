@@ -43,6 +43,7 @@ import com.github.javaparser.resolution.types.ResolvedType;
 import com.github.javaparser.symbolsolver.javaparsermodel.CallTypes;
 import com.github.javaparser.symbolsolver.javaparsermodel.JavaParserFacade;
 import com.github.javaparser.symbolsolver.javaparsermodel.JavaParserFactory;
+import com.github.javaparser.symbolsolver.javaparsermodel.LambdaBodies;
 import com.github.javaparser.symbolsolver.javaparsermodel.declarations.*;
 import java.util.Optional;
 
@@ -425,7 +426,7 @@ public class JavaSymbolSolver implements SymbolResolver {
             @Override
             public ResolvedType getType() {
                 Node parentNode = parameter.getParentNode().get();
-                if (parameter.getType().isUnknownType() && parentNode instanceof LambdaExpr) {
+                if (LambdaBodies.isInferredParameterType(parameter.getType())) {
                     Optional<Value> value = JavaParserFactory.getContext(parentNode, typeSolver)
                             .solveSymbolAsValue(parameter.getNameAsString());
                     return value.map(v -> v.getType())

@@ -272,6 +272,13 @@ types of the parameters of a lambda follow from the other arguments and from the
 returns. The first step never looks into a lambda that needs it, hence it does not depend on what is asked first. Another
 247 expressions of the three projects are the same as with javac, and none worse.
 
+The parameters of a lambda that is passed to a method are found in the same way, as in
+`Comparator<String> c = Comparator.comparing(s -> s.length())`, and `var s` is the same as `s` (JLS 15.27.1). If a parameter
+depends on what another lambda of the call returns, as the last one of `toMap(s -> s, s -> s.length(), (m, n) -> m + n)`, that
+one is considered first. The methods of a class are listed in the order of the source: which one is found for an argument
+without a type, in code that does not compile, depended on their hash codes. Another 48 expressions of the three projects are
+better, and none worse. 1,200 random sequences with such calls were successful.
+
 ### Edits compared with a fresh resolution
 
 `IncrementalResolutionTest` and `DeclarationChangesTest` change an AST at random, resolve some types between the changes, and
@@ -291,9 +298,8 @@ Each rule of the table of [what is discarded](#what-changes) was also broken on 
   has not been reviewed in full by another person.
 - **Changes that bypass the setters** are not noticed. Moving or replacing a node with the API of JavaParser is.
 - These bugs existed before, and remain:
-  - the parameters of a lambda that is passed to a generic method do not get a type from the target of the call, as in
-    `Comparator<String> c = Comparator.comparing(s -> s.length())`;
-  - a parameter of a lambda that is declared with `var` has no type;
+  - the result of a call can be a raw type if a lambda that is passed to one of its arguments returns a diamond, as in
+    `strings.collect(groupingBy(s -> s.length(), () -> new TreeMap<>(), toList()))`;
   - a type parameter that only the body of a lambda determines can remain unknown, e.g. in `f(x -> 1)`;
   - `call.setArgument(0, new EnclosedExpr(x))`, where `x` is the current argument, leaves `x` without a parent.
 

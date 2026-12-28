@@ -23,12 +23,14 @@ package com.github.javaparser.symbolsolver.javaparsermodel;
 
 import com.github.javaparser.ast.Node;
 import com.github.javaparser.ast.body.BodyDeclaration;
+import com.github.javaparser.ast.body.Parameter;
 import com.github.javaparser.ast.expr.Expression;
 import com.github.javaparser.ast.expr.LambdaExpr;
 import com.github.javaparser.ast.stmt.BlockStmt;
 import com.github.javaparser.ast.stmt.ExpressionStmt;
 import com.github.javaparser.ast.stmt.ReturnStmt;
 import com.github.javaparser.ast.stmt.Statement;
+import com.github.javaparser.ast.type.Type;
 import com.github.javaparser.resolution.TypeSolver;
 import java.util.ArrayList;
 import java.util.List;
@@ -59,9 +61,17 @@ public final class LambdaBodies {
      * Do the types of the parameters come from the place where the lambda is?
      */
     public static boolean isImplicitlyTyped(LambdaExpr lambdaExpr) {
-        return lambdaExpr.getParameters().stream()
-                .anyMatch(parameter -> parameter.getType().isUnknownType()
-                        || parameter.getType().isVarType());
+        return lambdaExpr.getParameters().stream().anyMatch(parameter -> isInferredParameterType(parameter.getType()));
+    }
+
+    /**
+     * Is it the type of a parameter of a lambda that has none, or that is declared with {@code var} (JLS 15.27.1)?
+     */
+    public static boolean isInferredParameterType(Type type) {
+        Node parent = type.getParentNode().orElse(null);
+        return (type.isUnknownType() || type.isVarType())
+                && parent instanceof Parameter
+                && parent.getParentNode().orElse(null) instanceof LambdaExpr;
     }
 
     /**

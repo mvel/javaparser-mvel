@@ -275,9 +275,10 @@ public class LambdaExpr extends Expression implements NodeWithParameters<LambdaE
     }
 
     /*
-     * Returns true if no type parameter has been defined
+     * Returns true if the type of every parameter is declared. It is not with {@code var} (JLS 15.27.1).
      */
     public boolean isExplicitlyTyped() {
-        return getParameters().stream().allMatch(p -> !(p.getType().isUnknownType()));
+        return getParameters().stream()
+                .noneMatch(p -> p.getType().isUnknownType() || p.getType().isVarType());
     }
 }

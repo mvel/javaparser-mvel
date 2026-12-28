@@ -23,7 +23,6 @@ package com.github.javaparser.symbolsolver.javaparsermodel;
 
 import com.github.javaparser.ast.Node;
 import com.github.javaparser.ast.NodeList;
-import com.github.javaparser.ast.body.MethodDeclaration;
 import com.github.javaparser.ast.body.VariableDeclarator;
 import com.github.javaparser.ast.expr.AssignExpr;
 import com.github.javaparser.ast.expr.BinaryExpr;
@@ -35,14 +34,11 @@ import com.github.javaparser.ast.expr.FieldAccessExpr;
 import com.github.javaparser.ast.expr.LambdaExpr;
 import com.github.javaparser.ast.expr.MethodCallExpr;
 import com.github.javaparser.ast.expr.ObjectCreationExpr;
-import com.github.javaparser.ast.expr.SwitchExpr;
 import com.github.javaparser.ast.expr.UnaryExpr;
 import com.github.javaparser.ast.nodeTypes.NodeWithArguments;
 import com.github.javaparser.ast.stmt.ExpressionStmt;
 import com.github.javaparser.ast.stmt.ForEachStmt;
-import com.github.javaparser.ast.stmt.ReturnStmt;
 import com.github.javaparser.ast.stmt.SwitchEntry;
-import com.github.javaparser.ast.stmt.YieldStmt;
 import com.github.javaparser.resolution.MethodUsage;
 import com.github.javaparser.resolution.TypeSolver;
 import com.github.javaparser.resolution.declarations.AssociableToAST;
@@ -52,13 +48,16 @@ import com.github.javaparser.resolution.declarations.ResolvedMethodLikeDeclarati
 import com.github.javaparser.resolution.declarations.ResolvedReferenceTypeDeclaration;
 import com.github.javaparser.resolution.declarations.ResolvedTypeParameterDeclaration;
 import com.github.javaparser.resolution.declarations.ResolvedTypeParametrizable;
+import com.github.javaparser.resolution.logic.FunctionalInterfaceLogic;
 import com.github.javaparser.resolution.logic.MethodResolutionLogic;
 import com.github.javaparser.resolution.model.LambdaArgumentTypePlaceholder;
 import com.github.javaparser.resolution.model.SymbolReference;
 import com.github.javaparser.resolution.model.typesystem.ReferenceTypeImpl;
 import com.github.javaparser.resolution.types.ResolvedReferenceType;
 import com.github.javaparser.resolution.types.ResolvedType;
+import com.github.javaparser.resolution.types.ResolvedWildcard;
 import com.github.javaparser.resolution.types.parametrization.TypeParameterSubstitution;
+import com.github.javaparser.symbolsolver.resolution.typeinference.FunctionArguments;
 import com.github.javaparser.symbolsolver.resolution.typeinference.MethodInference;
 import java.util.ArrayList;
 import java.util.List;
@@ -108,7 +107,7 @@ public final class CallTypes {
         }
     }
 
-    private static boolean isDiamond(Node node) {
+    static boolean isDiamond(Node node) {
         return node instanceof ObjectCreationExpr
                 && ((ObjectCreationExpr) node).getType().isUsingDiamondOperator();
     }
@@ -296,8 +295,12 @@ public final class CallTypes {
         if (!MethodInference.isInferred(call, method)) {
             return method;
         }
-        Optional<ResolvedType> targetType =
-                targetType(call, method.returnType(), withLambdas, typeSolver).filter(type -> isKnown(type, call));
+        Optional<ResolvedType> place = targetType(call, method.returnType(), withLambdas, typeSolver);
+        Optional<ResolvedType> targetType = place.filter(type -> isKnown(type, call));
+        boolean isPartial = !withLambdas && !targetType.isPresent();
+        if (isPartial) {
+            targetType = place.flatMap(type -> knownPart(type, call));
+        }
         // A target that is not known does not mean that there is none
         boolean isOpen = (targetType.isPresent() || hasNoTarget(call)) && isOpen(call, method.returnType(), typeSolver);
         if (!targetType.isPresent() && !isOpen) {
@@ -308,10 +311,16 @@ public final class CallTypes {
                 .map(argument -> facade.getType(argument, false))
                 .collect(Collectors.toList());
         Optional<MethodUsage> result = targetType.flatMap(type -> MethodInference.inferWithTarget(
-                method, argumentTypes, call.getArguments(), type, withLambdas, typeSolver));
+                method, argumentTypes, call.getArguments(), type, isPartial, withLambdas, typeSolver));
         if (!result.isPresent() && isOpen) {
             result = MethodInference.inferWithTarget(
-                    method, argumentTypes, call.getArguments(), null, withLambdas, typeSolver);
+                    method,
+                    argumentTypes,
+                    call.getArguments(),
+                    null,
+                    !withLambdas && place.isPresent(),
+                    withLambdas,
+                    typeSolver);
         }
         return result.orElse(method);
     }
@@ -338,52 +347,7 @@ public final class CallTypes {
             // A cast does not give a type to a call (JLS 15.12)
             return Optional.empty();
         }
-        return isResultOfInferredLambda(parent, typeSolver)
-                ? Optional.empty()
-                : TargetTypes.of(call, withLambdas, typeSolver);
-    }
-
-    /**
-     * Is it the result of a lambda that is itself used to infer what its result is (JLS 18.2.1), as in
-     * {@code map(x -> List.of(x))}? Its type does not come from there then.
-     */
-    private static boolean isResultOfInferredLambda(Node place, TypeSolver typeSolver) {
-        Node node = place;
-        while (!(node instanceof LambdaExpr)) {
-            Node parent = node == null ? null : node.getParentNode().orElse(null);
-            if (node instanceof YieldStmt || node instanceof ExpressionStmt && parent instanceof SwitchEntry) {
-                // A result of a switch expression, that can be a result of the lambda in turn
-                node = node.findAncestor(SwitchExpr.class).orElse(null);
-            } else if (node instanceof ReturnStmt) {
-                while (node != null && !(node instanceof LambdaExpr || node instanceof MethodDeclaration)) {
-                    node = node.getParentNode().orElse(null);
-                }
-            } else if (node instanceof EnclosedExpr
-                    || node instanceof ConditionalExpr
-                    || node instanceof SwitchExpr
-                    || node instanceof ExpressionStmt && parent instanceof LambdaExpr) {
-                node = parent;
-            } else {
-                return false;
-            }
-        }
-        Node argument = node;
-        Node call = argument.getParentNode().orElse(null);
-        while (call instanceof EnclosedExpr) {
-            argument = call;
-            call = argument.getParentNode().orElse(null);
-        }
-        if (!(call instanceof MethodCallExpr)) {
-            return false;
-        }
-        int position = positionOf(argument, ((MethodCallExpr) call).getArguments());
-        if (position < 0) {
-            return false;
-        }
-        ResolvedMethodDeclaration method = JavaParserFacade.get(typeSolver).calledMethod((MethodCallExpr) call);
-        return TargetTypes.returnedByFunctionalMethod(declaredType(method, position))
-                .filter(type -> type.mention(method.getTypeParameters()))
-                .isPresent();
+        return TargetTypes.of(call, withLambdas, typeSolver);
     }
 
     private static int positionOf(Node argument, NodeList<Expression> arguments) {
@@ -453,6 +417,78 @@ public final class CallTypes {
 
     private static ResolvedType componentType(ResolvedType type, boolean isVariadic) {
         return isVariadic && type.isArray() ? type.asArrayType().getComponentType() : type;
+    }
+
+    /**
+     * The target can depend on what the lambdas return, but not all of it: the one of {@code toMap(s -> s, s -> 1)} in
+     * {@code strings.collect(...)} is a {@code Collector<? super String, A, R>}, that says what s is.
+     */
+    private static Optional<ResolvedType> knownPart(ResolvedType type, Node place) {
+        return type.isReferenceType() ? Optional.of(knownArgument(type, place)) : Optional.empty();
+    }
+
+    private static ResolvedType knownArgument(ResolvedType type, Node place) {
+        if (isKnown(type, place)) {
+            return type;
+        }
+        return type.isReferenceType()
+                ? type.asReferenceType().transformTypeParameters(argument -> knownArgument(argument, place))
+                : ResolvedWildcard.UNBOUNDED;
+    }
+
+    /**
+     * @param type the type of the parameter that the argument, which has a lambda, is passed to
+     * @return the type with what follows from the other lambdas, if it is needed to know the parameters of the lambda
+     */
+    static ResolvedType withOtherLambdas(
+            Expression call, Expression argument, ResolvedType type, TypeSolver typeSolver) {
+        if (hasKnownParameters(type, call)) {
+            return type;
+        }
+        JavaParserFacade facade = JavaParserFacade.get(typeSolver);
+        ResolvedMethodLikeDeclaration declaration;
+        List<ResolvedTypeParameterDeclaration> typeParameters;
+        TypeParameterSubstitution typeArguments;
+        if (call.isMethodCallExpr()) {
+            MethodUsage method = facade.solveMethodForLambdas(call.asMethodCallExpr());
+            declaration = method.getDeclaration();
+            typeParameters = declaration.getTypeParameters();
+            typeArguments = method.typeParametersMap().toSubstitution();
+        } else {
+            ResolvedConstructorDeclaration constructor =
+                    facade.solve(call.asObjectCreationExpr(), false).getCorrespondingDeclaration();
+            declaration = constructor;
+            typeParameters = MethodInference.typeParametersOfDiamond(constructor);
+            typeArguments = facade.solveDiamondForLambdas(call.asObjectCreationExpr());
+        }
+        TypeParameterSubstitution known = new TypeParameterSubstitution();
+        typeArguments.getValues().stream()
+                .filter(value -> isKnown(value.b, call))
+                .forEach(value -> known.add(value.a, value.b));
+        NodeList<Expression> arguments = ((NodeWithArguments<?>) call).getArguments();
+        List<Expression> others = new ArrayList<>();
+        List<ResolvedType> types = new ArrayList<>();
+        for (int i = 0; i < arguments.size(); i++) {
+            Expression other = arguments.get(i);
+            if (other == argument || !FunctionArguments.needsParameterTypes(other)) {
+                continue;
+            }
+            boolean isFunction = MethodInference.hasFunction(other);
+            ResolvedType parameterType = known.apply(declaredType(declaration, i));
+            if (!isFunction || hasKnownParameters(parameterType, call)) {
+                others.add(other);
+                types.add(parameterType);
+            }
+        }
+        ResolvedType result = MethodInference.inferFromLambdas(typeParameters, others, types, typeSolver)
+                .apply(known.apply(declaredType(declaration, positionOf(argument, arguments))));
+        return hasKnownParameters(result, call) ? result : type;
+    }
+
+    private static boolean hasKnownParameters(ResolvedType functionalInterface, Node place) {
+        return FunctionalInterfaceLogic.getParametrizedFunctionalMethod(functionalInterface)
+                .filter(method -> method.getParamTypes().stream().allMatch(type -> isKnown(type, place)))
+                .isPresent();
     }
 
     /**

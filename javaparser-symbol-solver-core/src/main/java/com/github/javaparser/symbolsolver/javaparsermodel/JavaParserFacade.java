@@ -51,6 +51,7 @@ import com.github.javaparser.symbolsolver.javaparsermodel.contexts.CompilationUn
 import com.github.javaparser.symbolsolver.javaparsermodel.contexts.FieldAccessContext;
 import com.github.javaparser.symbolsolver.javaparsermodel.declarations.JavaParserAnonymousClassDeclaration;
 import com.github.javaparser.symbolsolver.javaparsermodel.declarations.JavaParserEnumDeclaration;
+import com.github.javaparser.symbolsolver.javaparsermodel.declarations.JavaParserParameterDeclaration;
 import com.github.javaparser.symbolsolver.resolution.SymbolSolver;
 import com.github.javaparser.symbolsolver.resolution.typeinference.MethodInference;
 import com.github.javaparser.symbolsolver.resolution.typesolvers.ReflectionTypeSolver;
@@ -504,7 +505,7 @@ public class JavaParserFacade {
      * As {@link #solveMethodWithTarget}, but without considering the lambdas whose parameters do not have a type yet:
      * it is what gives them one (JLS 18.5.2.2).
      */
-    MethodUsage solveMethodForLambdas(MethodCallExpr call) {
+    public MethodUsage solveMethodForLambdas(MethodCallExpr call) {
         return contextual(
                 ResolvedTypesCache.ContextualKind.METHOD_FOR_LAMBDAS,
                 call,
@@ -598,7 +599,7 @@ public class JavaParserFacade {
      *
      * @return true if it is the simple name of a variable.
      */
-    boolean isVariable(TypeExpr typeExpr) {
+    public boolean isVariable(TypeExpr typeExpr) {
         if (!typeExpr.getType().isClassOrInterfaceType()) {
             return false;
         }
@@ -1042,6 +1043,11 @@ public class JavaParserFacade {
     protected ResolvedType convertToUsage(Type type, Context context) {
         if (context == null) {
             throw new NullPointerException("Context should not be null");
+        }
+        if (LambdaBodies.isInferredParameterType(type)) {
+            return new JavaParserParameterDeclaration(
+                            (Parameter) type.getParentNode().get(), typeSolver)
+                    .getType();
         }
         if (type.isVarType()) {
             // The initializer has to be resolved by this facade, not by the symbol resolver of the AST, if any

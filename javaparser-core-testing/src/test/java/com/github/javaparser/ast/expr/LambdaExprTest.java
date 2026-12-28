@@ -25,6 +25,8 @@ import static com.github.javaparser.StaticJavaParser.parseBlock;
 import static com.github.javaparser.StaticJavaParser.parseExpression;
 import static com.github.javaparser.utils.TestUtils.assertEqualsStringIgnoringEol;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.github.javaparser.TokenRange;
 import com.github.javaparser.ast.Node;
@@ -96,5 +98,13 @@ class LambdaExprTest {
     void zeroParametersAndStatementUtilityConstructor() {
         LambdaExpr expr = new LambdaExpr(new NodeList<>(), parseBlock("{return 5;}"));
         assertEqualsStringIgnoringEol("() -> {\n    return 5;\n}", expr.toString());
+    }
+
+    @Test
+    void isExplicitlyTyped() {
+        assertTrue(parseExpression("(String s, int i) -> 1").asLambdaExpr().isExplicitlyTyped());
+        assertTrue(parseExpression("() -> 1").asLambdaExpr().isExplicitlyTyped());
+        assertFalse(parseExpression("(s, i) -> 1").asLambdaExpr().isExplicitlyTyped());
+        assertFalse(parseExpression("(var s, var i) -> 1").asLambdaExpr().isExplicitlyTyped());
     }
 }
