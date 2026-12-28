@@ -25,9 +25,11 @@ import com.github.javaparser.ast.AllFieldsConstructor;
 import com.github.javaparser.ast.Generated;
 import com.github.javaparser.ast.Node;
 import com.github.javaparser.ast.NodeList;
+import com.github.javaparser.ast.body.BodyDeclaration;
 import com.github.javaparser.ast.body.VariableDeclarator;
 import com.github.javaparser.ast.expr.AnnotationExpr;
 import com.github.javaparser.ast.expr.Expression;
+import com.github.javaparser.ast.expr.NameExpr;
 import com.github.javaparser.ast.expr.VariableDeclarationExpr;
 import com.github.javaparser.ast.stmt.ForEachStmt;
 import com.github.javaparser.ast.visitor.CloneVisitor;
@@ -41,7 +43,9 @@ import com.github.javaparser.resolution.declarations.ResolvedTypeDeclaration;
 import com.github.javaparser.resolution.model.typesystem.ReferenceTypeImpl;
 import com.github.javaparser.resolution.types.ResolvedArrayType;
 import com.github.javaparser.resolution.types.ResolvedType;
+import java.util.ArrayDeque;
 import java.util.Collections;
+import java.util.Deque;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Optional;
@@ -151,8 +155,9 @@ public class VarType extends Type {
      */
     public ResolvedType convertToUsage(Context context, Function<Expression, ResolvedType> typeOf) {
         Set<VarType> beingInferred = BEING_INFERRED.get();
-        if (!beingInferred.add(this)) {
-            // e.g. `var a = a;`, see JLS 14.4.1. It is not valid, but it can be met while the code is being edited
+        if (isUsedInItsInitializer() || !beingInferred.add(this)) {
+            // e.g. `var a = a;`, see JLS 14.4.1. It is not valid, but it can be met while the code is being edited.
+            // It is found out before starting, or the types would depend on the expression that is resolved first.
             throw new UnsolvedSymbolException("Cannot infer the type of a `var` whose initializer refers to itself: " + getParentNode().map(Node::toString).orElse(""));
         }
         try {
@@ -163,6 +168,29 @@ public class VarType extends Type {
                 BEING_INFERRED.remove();
             }
         }
+    }
+
+    private boolean isUsedInItsInitializer() {
+        Node parent = getParentNode().orElse(null);
+        if (!(parent instanceof VariableDeclarator)) {
+            return false;
+        }
+        String name = ((VariableDeclarator) parent).getNameAsString();
+        Deque<Node> nodes = new ArrayDeque<>();
+        ((VariableDeclarator) parent).getInitializer().ifPresent(nodes::push);
+        while (!nodes.isEmpty()) {
+            Node node = nodes.pop();
+            if (node instanceof NameExpr && ((NameExpr) node).getNameAsString().equals(name)) {
+                return true;
+            }
+            for (Node child : node.getChildNodes()) {
+                // An anonymous class can have its own variables with that name
+                if (!(child instanceof BodyDeclaration)) {
+                    nodes.push(child);
+                }
+            }
+        }
+        return false;
     }
 
     private ResolvedType inferType(Context context, Function<Expression, ResolvedType> typeOf) {
