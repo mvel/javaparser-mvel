@@ -266,6 +266,12 @@ another 56 expressions of the three projects the same as with javac, and none wo
 `ArrayList<Object>` and `List<Object>`. It was `ArrayList`, without type arguments, and `List<E>`.
 This makes another 1,110 expressions of the three projects the same as with javac, and none worse.
 
+The lambdas and the method references among the arguments are considered too: `new Lazy<>(() -> 1)` is a `Lazy<Integer>`, and in
+`new Pair<>("", s -> s.length())` the type of `s` is `String`. As in the specification there are two steps (JLS 18.5.2): the
+types of the parameters of a lambda follow from the other arguments and from the target, and the rest from what the lambda
+returns. The first step never looks into a lambda that needs it, hence it does not depend on what is asked first. Another
+247 expressions of the three projects are the same as with javac, and none worse.
+
 ### Edits compared with a fresh resolution
 
 `IncrementalResolutionTest` and `DeclarationChangesTest` change an AST at random, resolve some types between the changes, and
@@ -285,8 +291,9 @@ Each rule of the table of [what is discarded](#what-changes) was also broken on 
   has not been reviewed in full by another person.
 - **Changes that bypass the setters** are not noticed. Moving or replacing a node with the API of JavaParser is.
 - These bugs existed before, and remain:
-  - a lambda that is passed to a constructor with a diamond gives no type to it, nor gets one from it, as in
-    `var l = new Lazy<>(() -> 1)`. The type is `Lazy` without type arguments then, unless they follow from the target;
+  - the parameters of a lambda that is passed to a generic method do not get a type from the target of the call, as in
+    `Comparator<String> c = Comparator.comparing(s -> s.length())`;
+  - a parameter of a lambda that is declared with `var` has no type;
   - a type parameter that only the body of a lambda determines can remain unknown, e.g. in `f(x -> 1)`;
   - `call.setArgument(0, new EnclosedExpr(x))`, where `x` is the current argument, leaves `x` without a parent.
 

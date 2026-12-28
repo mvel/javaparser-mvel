@@ -168,6 +168,8 @@ public final class ResolvedTypesCache {
 
         private volatile Contextual methodWithTarget;
 
+        private volatile Contextual methodForLambdas;
+
         private Entry(
                 ResolvedTypesCache owner,
                 int version,
@@ -186,6 +188,7 @@ public final class ResolvedTypesCache {
         private Entry withContextualOf(Entry other) {
             if (other != null) {
                 methodWithTarget = other.methodWithTarget;
+                methodForLambdas = other.methodForLambdas;
                 calledMethod = other.calledMethod;
                 method = other.method;
             }
@@ -198,6 +201,8 @@ public final class ResolvedTypesCache {
                     return calledMethod;
                 case METHOD:
                     return method;
+                case METHOD_FOR_LAMBDAS:
+                    return methodForLambdas;
                 default:
                     return methodWithTarget;
             }
@@ -210,6 +215,9 @@ public final class ResolvedTypesCache {
                     break;
                 case METHOD:
                     method = contextual;
+                    break;
+                case METHOD_FOR_LAMBDAS:
+                    methodForLambdas = contextual;
                     break;
                 default:
                     methodWithTarget = contextual;
@@ -552,7 +560,11 @@ public final class ResolvedTypesCache {
         /**
          * The method with the types that follow from the place of the call
          */
-        METHOD_WITH_TARGET
+        METHOD_WITH_TARGET,
+        /**
+         * As the previous one, but without the lambdas that need it to have the types of their parameters
+         */
+        METHOD_FOR_LAMBDAS
     }
 
     /**

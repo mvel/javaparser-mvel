@@ -24,6 +24,7 @@ import com.github.javaparser.resolution.MethodAmbiguityException;
 import com.github.javaparser.resolution.TypeSolver;
 import com.github.javaparser.resolution.declarations.ResolvedConstructorDeclaration;
 import com.github.javaparser.resolution.declarations.ResolvedTypeParameterDeclaration;
+import com.github.javaparser.resolution.model.LambdaArgumentTypePlaceholder;
 import com.github.javaparser.resolution.model.SymbolReference;
 import com.github.javaparser.resolution.types.ResolvedArrayType;
 import com.github.javaparser.resolution.types.ResolvedType;
@@ -110,6 +111,11 @@ public class ConstructorResolutionLogic {
         for (int i = 0; i < constructor.getNumberOfParams(); i++) {
             ResolvedType expectedType = constructor.getParam(i).getType();
             ResolvedType actualType = argumentsTypes.get(i);
+            if (actualType instanceof LambdaArgumentTypePlaceholder
+                    && MethodResolutionLogic.isConflictingLambdaType(
+                            (LambdaArgumentTypePlaceholder) actualType, expectedType)) {
+                return false;
+            }
             if ((expectedType.isTypeVariable() && !(expectedType.isWildcard()))
                     && expectedType.asTypeParameter().declaredOnMethod()) {
                 matchedParameters.put(expectedType.asTypeParameter().getQualifiedName(), actualType);

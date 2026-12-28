@@ -1,0 +1,277 @@
+/*
+ * Copyright (C) 2015-2016 Federico Tomassetti
+ * Copyright (C) 2017-2026 The JavaParser Team.
+ *
+ * This file is part of JavaParser.
+ *
+ * JavaParser can be used either under the terms of
+ * a) the GNU Lesser General Public License as published by
+ *     the Free Software Foundation, either version 3 of the License, or
+ *     (at your option) any later version.
+ * b) the terms of the Apache License
+ *
+ * You should have received a copy of both licenses in LICENCE.LGPL and
+ * LICENCE.APACHE. Please refer to those files for details.
+ *
+ * JavaParser is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Lesser General Public License for more details.
+ */
+
+package com.github.javaparser.symbolsolver.resolution.typeinference;
+
+import com.github.javaparser.ast.Node;
+import com.github.javaparser.ast.body.Parameter;
+import com.github.javaparser.ast.expr.Expression;
+import com.github.javaparser.ast.expr.LambdaExpr;
+import com.github.javaparser.ast.expr.MethodReferenceExpr;
+import com.github.javaparser.resolution.MethodUsage;
+import com.github.javaparser.resolution.TypeSolver;
+import com.github.javaparser.resolution.declarations.ResolvedMethodDeclaration;
+import com.github.javaparser.resolution.declarations.ResolvedReferenceTypeDeclaration;
+import com.github.javaparser.resolution.logic.ConflictingGenericTypesException;
+import com.github.javaparser.resolution.logic.FunctionalInterfaceLogic;
+import com.github.javaparser.resolution.logic.InferenceContext;
+import com.github.javaparser.resolution.model.typesystem.ReferenceTypeImpl;
+import com.github.javaparser.resolution.types.ResolvedType;
+import com.github.javaparser.symbolsolver.javaparsermodel.JavaParserFacade;
+import com.github.javaparser.symbolsolver.javaparsermodel.LambdaBodies;
+import java.util.Collections;
+import java.util.List;
+import java.util.Optional;
+import java.util.function.Predicate;
+import java.util.stream.Collectors;
+
+/**
+ * What the lambdas and the method references that are passed to a constructor say about the type arguments of its diamond
+ * (JLS 18.2.1): {@code new Lazy<>(() -> 1)} is a {@code Lazy<Integer>}.
+ * <p>
+ * To know what a lambda returns the types of its parameters are needed, and they can depend on the type arguments, as in
+ * {@code new Pair<>("", s -> s.length())}. Hence there are two steps: the first one does not consider such lambdas, and
+ * gives the types to their parameters.
+ */
+final class FunctionArguments {
+
+    private FunctionArguments() {}
+
+    /**
+     * Is there, anywhere in the node, a lambda or a method reference that needs the types of its parameters?
+     */
+    static boolean needsParameterTypes(Node node) {
+        return node.findFirst(
+                        Expression.class,
+                        expression -> expression.isMethodReferenceExpr()
+                                || expression.isLambdaExpr()
+                                        && LambdaBodies.isImplicitlyTyped(expression.asLambdaExpr()))
+                .isPresent();
+    }
+
+    /**
+     * @param argument a lambda, a method reference, or a conditional expression with them
+     * @param formalType the type of the parameter, with the inference variables
+     * @param withLambdas false in the first step
+     */
+    static void add(
+            InferenceContext context,
+            Expression argument,
+            ResolvedType formalType,
+            boolean withCalls,
+            boolean withLambdas,
+            TypeSolver typeSolver) {
+        if (argument.isEnclosedExpr()) {
+            add(context, argument.asEnclosedExpr().getInner(), formalType, withCalls, withLambdas, typeSolver);
+        } else if (argument.isConditionalExpr()) {
+            add(context, argument.asConditionalExpr().getThenExpr(), formalType, withCalls, withLambdas, typeSolver);
+            add(context, argument.asConditionalExpr().getElseExpr(), formalType, withCalls, withLambdas, typeSolver);
+        } else {
+            FunctionalInterfaceLogic.getParametrizedFunctionalMethod(formalType).ifPresent(method -> {
+                if (argument.isLambdaExpr()) {
+                    addLambda(context, argument.asLambdaExpr(), method, withCalls, withLambdas, typeSolver);
+                } else if (argument.isMethodReferenceExpr()) {
+                    addReference(context, argument.asMethodReferenceExpr(), method, withLambdas, typeSolver);
+                }
+            });
+        }
+    }
+
+    private static void addLambda(
+            InferenceContext context,
+            LambdaExpr lambda,
+            MethodUsage method,
+            boolean withCalls,
+            boolean withLambdas,
+            TypeSolver typeSolver) {
+        JavaParserFacade facade = JavaParserFacade.get(typeSolver);
+        if (lambda.getParameters().size() != method.getNoParams()) {
+            return;
+        }
+        for (int i = 0; i < lambda.getParameters().size(); i++) {
+            Parameter parameter = lambda.getParameter(i);
+            if (!parameter.getType().isUnknownType() && !parameter.getType().isVarType()) {
+                context.addSameType(method.getParamType(i), facade.convertToUsage(parameter.getType()));
+            }
+        }
+        ResolvedType returnType = boundOf(method.returnType());
+        if (returnType.isVoid()) {
+            return;
+        }
+        if (!withLambdas && needsParameterTypes(lambda)) {
+            context.markAsNotFree(returnType);
+            return;
+        }
+        for (Expression result : LambdaBodies.results(lambda)) {
+            if (MethodInference.hasFunction(result)) {
+                add(context, result, returnType, withCalls, withLambdas, typeSolver);
+                continue;
+            }
+            try {
+                ResolvedType type = facade.getType(result);
+                context.addActualType(
+                        returnType,
+                        MethodInference.typeOfArgument(
+                                context, result, type, returnType, withCalls, withLambdas, typeSolver));
+            } catch (ConflictingGenericTypesException e) {
+                throw e;
+            } catch (RuntimeException e) {
+                // It cannot be resolved, but it says what the type is
+                context.markAsNotFree(returnType);
+            }
+        }
+    }
+
+    private static void addReference(
+            InferenceContext context,
+            MethodReferenceExpr reference,
+            MethodUsage method,
+            boolean withLambdas,
+            TypeSolver typeSolver) {
+        JavaParserFacade facade = JavaParserFacade.get(typeSolver);
+        ResolvedType returnType = boundOf(method.returnType());
+        try {
+            if (reference.getIdentifier().equals("new")) {
+                if (!returnType.isVoid()) {
+                    context.addActualType(returnType, createdType(context, reference.getScope(), facade));
+                }
+                return;
+            }
+            exactMethod(reference, method.getNoParams(), facade)
+                    .ifPresent(referenced -> addParameters(context, reference, method, referenced, facade));
+            if (returnType.isVoid()) {
+                return;
+            }
+            if (!withLambdas && method.getNoParams() > 0) {
+                context.markAsNotFree(returnType);
+                return;
+            }
+            List<ResolvedType> parameterTypes = method.getParamTypes().stream()
+                    .map(type -> context.resolve(boundOf(type)))
+                    .collect(Collectors.toList());
+            context.addActualType(
+                    returnType, facade.toMethodUsage(reference, parameterTypes).returnType());
+        } catch (ConflictingGenericTypesException e) {
+            throw e;
+        } catch (RuntimeException e) {
+            context.markAsNotFree(returnType);
+        }
+    }
+
+    /**
+     * {@code ArrayList::new} is as {@code new ArrayList<>()}
+     */
+    private static ResolvedType createdType(InferenceContext context, Expression scope, JavaParserFacade facade) {
+        ResolvedType type =
+                scope.isTypeExpr() ? facade.convertToUsage(scope.asTypeExpr().getType()) : facade.getType(scope);
+        if (!type.isReferenceType()
+                || !type.asReferenceType().isRawType()
+                || !type.asReferenceType().getTypeDeclaration().isPresent()) {
+            return type;
+        }
+        ResolvedReferenceTypeDeclaration declaration =
+                type.asReferenceType().getTypeDeclaration().get();
+        return context.newInferenceVariables(declaration.getTypeParameters())
+                .apply(ReferenceTypeImpl.undeterminedParameters(declaration));
+    }
+
+    /**
+     * @return the only method that the reference can be for (JLS 15.13.1): it gives a type to the parameters of the
+     * functional method
+     */
+    private static Optional<ResolvedMethodDeclaration> exactMethod(
+            MethodReferenceExpr reference, int numberOfParameters, JavaParserFacade facade) {
+        ResolvedType scope = facade.getType(reference.getScope());
+        if (!scope.isReferenceType()) {
+            return Optional.empty();
+        }
+        List<ResolvedMethodDeclaration> methods = scope.asReferenceType()
+                .getTypeDeclaration()
+                .map(declaration -> declaration.getAllMethods().stream()
+                        .map(MethodUsage::getDeclaration)
+                        .filter(method -> method.getName().equals(reference.getIdentifier()))
+                        .limit(2)
+                        .collect(Collectors.toList()))
+                .orElse(Collections.emptyList());
+        return methods.size() == 1
+                        && !methods.get(0).hasVariadicParameter()
+                        && methods.get(0).getTypeParameters().isEmpty()
+                        && numberOfParameters - methods.get(0).getNumberOfParams() <= 1
+                        && numberOfParameters >= methods.get(0).getNumberOfParams()
+                ? Optional.of(methods.get(0))
+                : Optional.empty();
+    }
+
+    private static void addParameters(
+            InferenceContext context,
+            MethodReferenceExpr reference,
+            MethodUsage method,
+            ResolvedMethodDeclaration referenced,
+            JavaParserFacade facade) {
+        ResolvedType scope = facade.getType(reference.getScope());
+        // In String::length the first parameter is what the method is called on
+        int offset = method.getNoParams() - referenced.getNumberOfParams();
+        if (offset == 1) {
+            context.addSuperType(boundOf(method.getParamType(0)), scope);
+        }
+        for (int i = 0; i < referenced.getNumberOfParams(); i++) {
+            ResolvedType type = referenced.getParam(i).getType();
+            if (!type.mention(referenced.declaringType().getTypeParameters())) {
+                context.addSuperType(boundOf(method.getParamType(i + offset)), type);
+            }
+        }
+    }
+
+    /**
+     * Does one of the functions return something whose type has the given property?
+     */
+    static boolean returns(
+            Expression argument, Predicate<ResolvedType> property, boolean withLambdas, TypeSolver typeSolver) {
+        if (argument.isEnclosedExpr()) {
+            return returns(argument.asEnclosedExpr().getInner(), property, withLambdas, typeSolver);
+        }
+        if (argument.isConditionalExpr()) {
+            return returns(argument.asConditionalExpr().getThenExpr(), property, withLambdas, typeSolver)
+                    || returns(argument.asConditionalExpr().getElseExpr(), property, withLambdas, typeSolver);
+        }
+        if (!argument.isLambdaExpr() || !withLambdas && needsParameterTypes(argument)) {
+            return false;
+        }
+        return LambdaBodies.results(argument.asLambdaExpr()).stream()
+                .filter(result -> !MethodInference.hasFunction(result))
+                .anyMatch(result -> {
+                    try {
+                        return property.test(JavaParserFacade.get(typeSolver).getType(result));
+                    } catch (RuntimeException e) {
+                        return false;
+                    }
+                });
+    }
+
+    /**
+     * An argument with a wildcard stands for its bound (JLS 9.9).
+     */
+    private static ResolvedType boundOf(ResolvedType type) {
+        return type.isWildcard() && type.asWildcard().isBounded()
+                ? type.asWildcard().getBoundedType()
+                : type;
+    }
+}

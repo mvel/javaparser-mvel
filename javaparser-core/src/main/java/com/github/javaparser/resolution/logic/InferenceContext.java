@@ -118,6 +118,22 @@ public class InferenceContext {
     }
 
     /**
+     * As {@link #addActualType}, but the types are the same, or the actual one is what the formal wildcard stands for:
+     * e.g. the type of an explicitly typed parameter of a lambda.
+     */
+    public void addSameType(ResolvedType target, ResolvedType actualType) {
+        addBounds(target, actualType, BoundKind.EQUAL);
+    }
+
+    /**
+     * As {@link #addActualType}, but it is the formal type that is assigned to the given one: e.g. what a functional
+     * method passes to the referenced method.
+     */
+    public void addSuperType(ResolvedType target, ResolvedType superType) {
+        addBounds(target, superType, BoundKind.UPPER);
+    }
+
+    /**
      * Uses the bounds of the type parameters to infer the ones that no argument mentions: in
      * {@code <E, C extends Collection<E>> E first(C collection)} the type of C gives the one of E.
      */

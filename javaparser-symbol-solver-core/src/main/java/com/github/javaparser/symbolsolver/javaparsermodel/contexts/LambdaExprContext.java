@@ -249,7 +249,11 @@ public class LambdaExprContext extends ExpressionContext<LambdaExpr> {
     private Optional<ResolvedType> solveLambdaParameter(ResolvedType t, int parameterIndex) {
         return FunctionalInterfaceLogic.getFunctionalMethod(t)
                 .map(method -> FunctionalInterfaceLogic.getDeclaringType(t.asReferenceType(), method)
-                        .useThisTypeParametersOnTheGivenType(method.getParamType(parameterIndex)));
+                        .useThisTypeParametersOnTheGivenType(method.getParamType(parameterIndex)))
+                // Function<? super String, ...> stands for Function<String, ...> (JLS 9.9)
+                .map(type -> type.isWildcard() && type.asWildcard().isBounded()
+                        ? type.asWildcard().getBoundedType()
+                        : type);
     }
 
     @Override

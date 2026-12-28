@@ -71,7 +71,7 @@ public final class UndeterminedTypeParameters {
             MethodCallExpr call = expression.asMethodCallExpr();
             if (!call.getTypeArguments().isPresent()) {
                 SymbolReference<ResolvedMethodDeclaration> method =
-                        JavaParserFacade.get(typeSolver).solve(call);
+                        JavaParserFacade.get(typeSolver).solve(call, false);
                 if (method.isSolved()) {
                     ResolvedMethodDeclaration declaration = method.getCorrespondingDeclaration();
                     List<ResolvedTypeParameterDeclaration> result =

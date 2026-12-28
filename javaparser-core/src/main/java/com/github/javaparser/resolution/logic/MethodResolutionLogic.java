@@ -69,8 +69,7 @@ public class MethodResolutionLogic {
         return isApplicable(method, name, argumentsTypes, typeSolver, false);
     }
 
-    private static boolean isConflictingLambdaType(
-            LambdaArgumentTypePlaceholder lambdaPlaceholder, ResolvedType expectedType) {
+    static boolean isConflictingLambdaType(LambdaArgumentTypePlaceholder lambdaPlaceholder, ResolvedType expectedType) {
         // TODO: It might be possible to use the resolved type variable here, but that would either require
         //  a type parameters map to be passed in, or the type variable to be resolved here which could lead
         //  to duplicated work or maybe infinite recursion.
@@ -466,6 +465,10 @@ public class MethodResolutionLogic {
         }
         if (expected.typeParametersValues().size()
                 != actual.typeParametersValues().size()) {
+            if (expected.isRawType() || actual.isRawType()) {
+                // An unchecked conversion, or the type arguments of a diamond that are not known yet
+                return true;
+            }
             throw new UnsupportedOperationException();
             // return true;
         }

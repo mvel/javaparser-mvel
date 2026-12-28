@@ -53,6 +53,7 @@ import com.github.javaparser.resolution.declarations.ResolvedReferenceTypeDeclar
 import com.github.javaparser.resolution.declarations.ResolvedTypeParameterDeclaration;
 import com.github.javaparser.resolution.declarations.ResolvedTypeParametrizable;
 import com.github.javaparser.resolution.logic.MethodResolutionLogic;
+import com.github.javaparser.resolution.model.LambdaArgumentTypePlaceholder;
 import com.github.javaparser.resolution.model.SymbolReference;
 import com.github.javaparser.resolution.model.typesystem.ReferenceTypeImpl;
 import com.github.javaparser.resolution.types.ResolvedReferenceType;
@@ -141,10 +142,14 @@ public final class CallTypes {
     /**
      * @return the types that the type parameters of the class and of its constructor stand for. It is empty if nothing is
      * known apart from what follows from the arguments.
+     *
+     * @param withLambdas false to know what gives a type to the parameters of the lambdas among the arguments. The ones
+     *                    that need one are not considered then.
      */
-    static TypeParameterSubstitution typeArgumentsOfDiamond(ObjectCreationExpr creation, TypeSolver typeSolver) {
+    static TypeParameterSubstitution typeArgumentsOfDiamond(
+            ObjectCreationExpr creation, boolean withLambdas, TypeSolver typeSolver) {
         JavaParserFacade facade = JavaParserFacade.get(typeSolver);
-        ResolvedType type = facade.getType(creation);
+        ResolvedType type = facade.getType(creation, withLambdas);
         TypeParameterSubstitution unknown = new TypeParameterSubstitution();
         if (!type.isReferenceType()
                 || !type.asReferenceType().getTypeDeclaration().isPresent()) {
@@ -154,25 +159,30 @@ public final class CallTypes {
                 type.asReferenceType().getTypeDeclaration().get();
         ResolvedType typeWithParameters =
                 type.asReferenceType().isRawType() ? ReferenceTypeImpl.undeterminedParameters(declaration) : type;
-        Optional<ResolvedType> targetType =
-                targetType(creation, typeWithParameters, typeSolver).filter(target -> isKnown(target, creation));
+        Optional<ResolvedType> targetType = targetType(creation, typeWithParameters, withLambdas, typeSolver)
+                .filter(target -> isKnown(target, creation));
         boolean isOpen = (targetType.isPresent() || hasNoTarget(creation)) && isOpen(creation, type, typeSolver);
-        Optional<ResolvedConstructorDeclaration> constructor = constructorOf(creation, declaration, typeSolver);
+        Optional<ResolvedConstructorDeclaration> constructor =
+                constructorOf(creation, declaration, withLambdas, typeSolver);
         if (!constructor.isPresent() && !creation.getArguments().isEmpty()) {
             return unknown;
         }
-        List<ResolvedType> argumentTypes = creation.getArguments().stream()
-                .map(argument -> facade.getType(argument, false))
-                .collect(Collectors.toList());
+        List<ResolvedType> argumentTypes = new ArrayList<>();
+        for (Expression argument : creation.getArguments()) {
+            argumentTypes.add(
+                    MethodInference.hasFunction(argument)
+                            ? new LambdaArgumentTypePlaceholder(argumentTypes.size())
+                            : facade.getType(argument, false));
+        }
         if (constructor.isPresent() && needsUncheckedConversion(creation, constructor.get(), argumentTypes)) {
             return unknown;
         }
         Optional<TypeParameterSubstitution> result =
                 targetType.flatMap(target -> MethodInference.inferDiamondWithTarget(
-                        creation, declaration, constructor, argumentTypes, target, typeSolver));
-        if (!result.isPresent() && (isOpen || !targetType.isPresent() && hasNoTarget(creation))) {
+                        creation, declaration, constructor, argumentTypes, target, withLambdas, typeSolver));
+        if (!result.isPresent() && (!withLambdas || isOpen || !targetType.isPresent() && hasNoTarget(creation))) {
             result = MethodInference.inferDiamondWithTarget(
-                    creation, declaration, constructor, argumentTypes, null, typeSolver);
+                    creation, declaration, constructor, argumentTypes, null, withLambdas, typeSolver);
         }
         return result.orElse(unknown);
     }
@@ -198,12 +208,15 @@ public final class CallTypes {
     }
 
     private static Optional<ResolvedConstructorDeclaration> constructorOf(
-            ObjectCreationExpr creation, ResolvedReferenceTypeDeclaration declaration, TypeSolver typeSolver) {
+            ObjectCreationExpr creation,
+            ResolvedReferenceTypeDeclaration declaration,
+            boolean withLambdas,
+            TypeSolver typeSolver) {
         if (declaration.isInterface()) {
             return Optional.empty();
         }
         SymbolReference<ResolvedConstructorDeclaration> constructor =
-                JavaParserFacade.get(typeSolver).solve(creation);
+                JavaParserFacade.get(typeSolver).solve(creation, withLambdas);
         return constructor.isSolved() ? Optional.of(constructor.getCorrespondingDeclaration()) : Optional.empty();
     }
 
@@ -228,6 +241,7 @@ public final class CallTypes {
                 || call.getArguments().stream()
                         .filter(argument ->
                                 argument.isMethodCallExpr() || argument.isEnclosedExpr() || isDiamond(argument))
+                        .filter(argument -> !MethodInference.hasFunction(argument))
                         .anyMatch(argument -> isOpen(
                                 argument, JavaParserFacade.get(typeSolver).getType(argument, false)));
     }
@@ -278,12 +292,12 @@ public final class CallTypes {
      * @return the method with the types that follow also from the target type, or the given method if the target type is
      * not known or does not matter
      */
-    static MethodUsage withTarget(MethodCallExpr call, MethodUsage method, TypeSolver typeSolver) {
+    static MethodUsage withTarget(MethodCallExpr call, MethodUsage method, boolean withLambdas, TypeSolver typeSolver) {
         if (!MethodInference.isInferred(call, method)) {
             return method;
         }
         Optional<ResolvedType> targetType =
-                targetType(call, method.returnType(), typeSolver).filter(type -> isKnown(type, call));
+                targetType(call, method.returnType(), withLambdas, typeSolver).filter(type -> isKnown(type, call));
         // A target that is not known does not mean that there is none
         boolean isOpen = (targetType.isPresent() || hasNoTarget(call)) && isOpen(call, method.returnType(), typeSolver);
         if (!targetType.isPresent() && !isOpen) {
@@ -293,15 +307,17 @@ public final class CallTypes {
         List<ResolvedType> argumentTypes = call.getArguments().stream()
                 .map(argument -> facade.getType(argument, false))
                 .collect(Collectors.toList());
-        Optional<MethodUsage> result = targetType.flatMap(
-                type -> MethodInference.inferWithTarget(method, argumentTypes, call.getArguments(), type, typeSolver));
+        Optional<MethodUsage> result = targetType.flatMap(type -> MethodInference.inferWithTarget(
+                method, argumentTypes, call.getArguments(), type, withLambdas, typeSolver));
         if (!result.isPresent() && isOpen) {
-            result = MethodInference.inferWithTarget(method, argumentTypes, call.getArguments(), null, typeSolver);
+            result = MethodInference.inferWithTarget(
+                    method, argumentTypes, call.getArguments(), null, withLambdas, typeSolver);
         }
         return result.orElse(method);
     }
 
-    private static Optional<ResolvedType> targetType(Expression call, ResolvedType type, TypeSolver typeSolver) {
+    private static Optional<ResolvedType> targetType(
+            Expression call, ResolvedType type, boolean withLambdas, TypeSolver typeSolver) {
         Node child = call;
         Node parent = child.getParentNode().orElse(null);
         while (parent instanceof EnclosedExpr
@@ -310,10 +326,10 @@ public final class CallTypes {
             parent = child.getParentNode().orElse(null);
         }
         if (parent instanceof MethodCallExpr) {
-            return targetTypeOfArgument((MethodCallExpr) parent, child, type, typeSolver);
+            return targetTypeOfArgument((MethodCallExpr) parent, child, type, withLambdas, typeSolver);
         }
         if (isDiamond(parent)) {
-            return targetTypeOfArgument((ObjectCreationExpr) parent, child, type, typeSolver);
+            return targetTypeOfArgument((ObjectCreationExpr) parent, child, type, withLambdas, typeSolver);
         }
         if (parent instanceof CastExpr
                 || parent instanceof AssignExpr
@@ -322,7 +338,9 @@ public final class CallTypes {
             // A cast does not give a type to a call (JLS 15.12)
             return Optional.empty();
         }
-        return isResultOfInferredLambda(parent, typeSolver) ? Optional.empty() : TargetTypes.of(call, typeSolver);
+        return isResultOfInferredLambda(parent, typeSolver)
+                ? Optional.empty()
+                : TargetTypes.of(call, withLambdas, typeSolver);
     }
 
     /**
@@ -390,7 +408,7 @@ public final class CallTypes {
     }
 
     private static Optional<ResolvedType> targetTypeOfArgument(
-            MethodCallExpr call, Node argument, ResolvedType argumentType, TypeSolver typeSolver) {
+            MethodCallExpr call, Node argument, ResolvedType argumentType, boolean withLambdas, TypeSolver typeSolver) {
         int position = positionOf(argument, call.getArguments());
         if (position < 0) {
             return Optional.empty();
@@ -401,7 +419,7 @@ public final class CallTypes {
         if (!MethodInference.isAffectedByParameter(declaredType(declaration, position), argumentType)) {
             return Optional.empty();
         }
-        MethodUsage method = facade.solveMethodWithTarget(call);
+        MethodUsage method = withLambdas ? facade.solveMethodWithTarget(call) : facade.solveMethodForLambdas(call);
         ResolvedType type = MethodResolutionLogic.getMethodUsageExplicitAndVariadicParameterType(method, position);
         // An array can be passed as it is to a variable arity parameter, but its type is not needed
         return Optional.ofNullable(type)
@@ -410,19 +428,26 @@ public final class CallTypes {
 
     /** An argument of a constructor whose class has a diamond. */
     private static Optional<ResolvedType> targetTypeOfArgument(
-            ObjectCreationExpr creation, Node argument, ResolvedType argumentType, TypeSolver typeSolver) {
+            ObjectCreationExpr creation,
+            Node argument,
+            ResolvedType argumentType,
+            boolean withLambdas,
+            TypeSolver typeSolver) {
         int position = positionOf(argument, creation.getArguments());
         if (position < 0) {
             return Optional.empty();
         }
         JavaParserFacade facade = JavaParserFacade.get(typeSolver);
-        SymbolReference<ResolvedConstructorDeclaration> constructor = facade.solve(creation);
+        SymbolReference<ResolvedConstructorDeclaration> constructor = facade.solve(creation, withLambdas);
         if (!constructor.isSolved()) {
             return Optional.empty();
         }
         ResolvedType declaredType = declaredType(constructor.getCorrespondingDeclaration(), position);
         return MethodInference.isAffectedByParameter(declaredType, argumentType)
-                ? Optional.of(facade.solveDiamondWithTarget(creation).apply(declaredType))
+                ? Optional.of((withLambdas
+                                ? facade.solveDiamondWithTarget(creation)
+                                : facade.solveDiamondForLambdas(creation))
+                        .apply(declaredType))
                 : Optional.empty();
     }
 

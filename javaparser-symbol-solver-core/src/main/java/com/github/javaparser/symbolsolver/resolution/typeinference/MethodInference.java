@@ -33,6 +33,7 @@ import com.github.javaparser.resolution.declarations.ResolvedParameterDeclaratio
 import com.github.javaparser.resolution.declarations.ResolvedReferenceTypeDeclaration;
 import com.github.javaparser.resolution.declarations.ResolvedTypeParameterDeclaration;
 import com.github.javaparser.resolution.logic.InferenceContext;
+import com.github.javaparser.resolution.model.LambdaArgumentTypePlaceholder;
 import com.github.javaparser.resolution.model.SymbolReference;
 import com.github.javaparser.resolution.model.typesystem.ReferenceTypeImpl;
 import com.github.javaparser.resolution.types.ResolvedType;
@@ -82,8 +83,9 @@ public final class MethodInference {
             List<ResolvedType> argumentTypes,
             List<Expression> arguments,
             TypeSolver typeSolver) {
+        // The method is needed to give a type to the parameters of the lambdas that are in its arguments
         InferenceContext context =
-                infer(method, method.getTypeParameters(), typeArguments, argumentTypes, arguments, typeSolver);
+                infer(method, method.getTypeParameters(), typeArguments, argumentTypes, arguments, false, typeSolver);
 
         TypeParameterSubstitution substitution = new TypeParameterSubstitution();
         typeArguments.getValues().forEach(value -> substitution.add(value.a, value.b));
@@ -102,6 +104,7 @@ public final class MethodInference {
      * @param method the method with the types that follow from its arguments
      * @param targetType the type of what the result is assigned to, or null if it is not known. What remains free in the
      *                   arguments, or in the result, gets a type anyway, as in {@code var list = List.of()}.
+     * @param withLambdas false to not consider the lambdas passed to diamonds whose parameters do not have a type yet
      * @return nothing if the target type does not fit the arguments
      */
     public static Optional<MethodUsage> inferWithTarget(
@@ -109,6 +112,7 @@ public final class MethodInference {
             List<ResolvedType> argumentTypes,
             List<Expression> arguments,
             ResolvedType targetType,
+            boolean withLambdas,
             TypeSolver typeSolver) {
         ResolvedMethodDeclaration declaration = method.getDeclaration();
         List<ResolvedTypeParameterDeclaration> typeParameters = declaration.getTypeParameters();
@@ -123,6 +127,7 @@ public final class MethodInference {
                 argumentTypes,
                 arguments,
                 true,
+                withLambdas,
                 typeSolver);
         // What is not known from the types of the arguments comes from the method references
         List<ResolvedTypeParameterDeclaration> knownOtherwise = typeParameters.stream()
@@ -164,13 +169,15 @@ public final class MethodInference {
     /**
      * Infers the type arguments of a class instance creation with a diamond, e.g. {@code new ArrayList<>(strings)}.
      *
+     * @param withLambdas false to not consider the lambdas whose parameters do not have a type yet
      * @return the type arguments, or nothing if some of them do not follow from the arguments of the constructor
      */
     public static Optional<List<ResolvedType>> inferDiamond(
             ResolvedConstructorDeclaration constructor,
-            List<ResolvedType> argumentTypes,
             List<Expression> arguments,
+            boolean withLambdas,
             TypeSolver typeSolver) {
+        List<ResolvedType> argumentTypes = argumentTypesOfDiamond(arguments, withLambdas, typeSolver);
         List<ResolvedTypeParameterDeclaration> classTypeParameters =
                 constructor.declaringType().getTypeParameters();
         InferenceContext context = infer(
@@ -179,6 +186,7 @@ public final class MethodInference {
                 new TypeParameterSubstitution(),
                 argumentTypes,
                 arguments,
+                withLambdas,
                 typeSolver);
         List<ResolvedType> result = new ArrayList<>();
         for (ResolvedTypeParameterDeclaration typeParameter : classTypeParameters) {
@@ -186,8 +194,7 @@ public final class MethodInference {
             if (inferredType.isPresent()) {
                 result.add(inferredType.get());
             } else if (isInside(constructor.declaringType(), arguments)
-                    && argumentTypes.stream()
-                            .anyMatch(type -> type.mention(Collections.singletonList(typeParameter)))) {
+                    && isMentioned(typeParameter, argumentTypes, arguments, withLambdas, typeSolver)) {
                 // new Node<>(element) in the class Node<E>
                 result.add(new ResolvedTypeVariable(typeParameter));
             }
@@ -202,6 +209,7 @@ public final class MethodInference {
      * @param type the class that is created
      * @param constructor nothing if there is none, as for an anonymous class that implements an interface
      * @param targetType the type of what the object is assigned to, or null if it is not known
+     * @param withLambdas false to not consider the lambdas whose parameters do not have a type yet
      * @return the types of the type parameters of the class and of the constructor, without the ones that are not known,
      * or nothing if the target type does not fit the arguments
      */
@@ -211,6 +219,7 @@ public final class MethodInference {
             Optional<ResolvedConstructorDeclaration> constructor,
             List<ResolvedType> argumentTypes,
             ResolvedType targetType,
+            boolean withLambdas,
             TypeSolver typeSolver) {
         List<ResolvedTypeParameterDeclaration> typeParameters =
                 constructor.map(MethodInference::typeParametersOfDiamond).orElseGet(type::getTypeParameters);
@@ -223,6 +232,7 @@ public final class MethodInference {
                 argumentTypes,
                 creation.getArguments(),
                 true,
+                withLambdas,
                 typeSolver));
         if (targetType != null) {
             context.addActualType(targetType, context.addSingle(ReferenceTypeImpl.undeterminedParameters(type)));
@@ -244,12 +254,46 @@ public final class MethodInference {
                 substitution.add(typeParameter, inferredType.get());
             } else if (isInside
                     && (targetType != null && targetType.mention(self)
-                            || argumentTypes.stream().anyMatch(argumentType -> argumentType.mention(self)))) {
+                            || isMentioned(
+                                    typeParameter, argumentTypes, creation.getArguments(), withLambdas, typeSolver))) {
                 // Node<E> node = new Node<>() in the class Node<E>
                 substitution.add(typeParameter, new ResolvedTypeVariable(typeParameter));
             }
         }
         return Optional.of(substitution);
+    }
+
+    private static boolean isMentioned(
+            ResolvedTypeParameterDeclaration typeParameter,
+            List<ResolvedType> argumentTypes,
+            List<Expression> arguments,
+            boolean withLambdas,
+            TypeSolver typeSolver) {
+        List<ResolvedTypeParameterDeclaration> self = Collections.singletonList(typeParameter);
+        return argumentTypes.stream().anyMatch(type -> type.mention(self))
+                || arguments.stream()
+                        .anyMatch(argument -> FunctionArguments.returns(
+                                argument, type -> type.mention(self), withLambdas, typeSolver));
+    }
+
+    /**
+     * The types of the lambdas and of the method references are not known: they are the ones of the parameters.
+     */
+    private static List<ResolvedType> argumentTypesOfDiamond(
+            List<Expression> arguments, boolean withLambdas, TypeSolver typeSolver) {
+        List<ResolvedType> argumentTypes = new ArrayList<>();
+        for (Expression argument : arguments) {
+            if (hasFunction(argument)) {
+                argumentTypes.add(new LambdaArgumentTypePlaceholder(argumentTypes.size()));
+            } else {
+                JavaParserFacade facade = JavaParserFacade.get(typeSolver);
+                argumentTypes.add(
+                        withLambdas || !FunctionArguments.needsParameterTypes(argument)
+                                ? facade.getType(argument)
+                                : facade.getType(argument, false));
+            }
+        }
+        return argumentTypes;
     }
 
     private static boolean isInside(ResolvedReferenceTypeDeclaration declaration, List<Expression> arguments) {
@@ -265,6 +309,7 @@ public final class MethodInference {
             TypeParameterSubstitution typeArguments,
             List<ResolvedType> argumentTypes,
             List<Expression> arguments,
+            boolean withLambdas,
             TypeSolver typeSolver) {
         InferenceContext context = of(typeParameters, typeSolver);
         // First the inference variables, because a method that calls itself can have its own type parameters among the
@@ -277,6 +322,7 @@ public final class MethodInference {
                 argumentTypes,
                 arguments,
                 false,
+                withLambdas,
                 typeSolver);
         context.inferFromDeclaredBounds();
         return context;
@@ -285,6 +331,7 @@ public final class MethodInference {
     /**
      * @param withInferenceVariables replaces the type parameters in the types of the parameters
      * @param withCalls true to infer also the type parameters of the calls among the arguments
+     * @param withLambdas false to not consider the lambdas passed to diamonds whose parameters do not have a type yet
      */
     private static void addArguments(
             InferenceContext context,
@@ -294,6 +341,7 @@ public final class MethodInference {
             List<ResolvedType> argumentTypes,
             List<Expression> arguments,
             boolean withCalls,
+            boolean withLambdas,
             TypeSolver typeSolver) {
         int params = method.getNumberOfParams();
         for (int i = 0; i < argumentTypes.size(); i++) {
@@ -306,12 +354,24 @@ public final class MethodInference {
             if (!formalType.mention(typeParameters)) {
                 continue;
             }
+            if (i < arguments.size()
+                    && method instanceof ResolvedConstructorDeclaration
+                    && hasFunction(arguments.get(i))) {
+                FunctionArguments.add(
+                        context,
+                        arguments.get(i),
+                        withInferenceVariables.apply(formalType),
+                        withCalls,
+                        withLambdas,
+                        typeSolver);
+                continue;
+            }
             if (i < arguments.size() && withCalls && hasFunction(arguments.get(i))) {
                 context.markAsNotFree(withInferenceVariables.apply(formalType));
             }
             if (i < arguments.size()) {
-                argumentType =
-                        typeOfArgument(context, arguments.get(i), argumentType, formalType, withCalls, typeSolver);
+                argumentType = typeOfArgument(
+                        context, arguments.get(i), argumentType, formalType, withCalls, withLambdas, typeSolver);
             }
             if (formalType.isReferenceType()
                     && argumentType.isReferenceType()
@@ -326,12 +386,13 @@ public final class MethodInference {
     /**
      * What an argument leaves open is inferred together with the call that it is passed to.
      */
-    private static ResolvedType typeOfArgument(
+    static ResolvedType typeOfArgument(
             InferenceContext context,
             Expression argument,
             ResolvedType argumentType,
             ResolvedType declaredType,
             boolean withCalls,
+            boolean withLambdas,
             TypeSolver typeSolver) {
         Expression expression = argument;
         while (expression.isEnclosedExpr()) {
@@ -340,24 +401,28 @@ public final class MethodInference {
         if (expression.isObjectCreationExpr()
                 && expression.asObjectCreationExpr().getType().isUsingDiamondOperator()
                 && argumentType.isReferenceType()
-                && (!argumentType.asReferenceType().isRawType()
-                        || withCalls
-                                && expression.asObjectCreationExpr().getArguments().stream()
-                                        .noneMatch(MethodInference::hasFunction))) {
+                && (argumentType.asReferenceType().isRawType()
+                        ? withCalls
+                        : withLambdas || !FunctionArguments.needsParameterTypes(expression))) {
             // In max(new ArrayList<>(integers), number) the list can be a List<Number>
             ObjectCreationExpr creation = expression.asObjectCreationExpr();
             SymbolReference<ResolvedConstructorDeclaration> constructor =
-                    JavaParserFacade.get(typeSolver).solve(creation);
+                    JavaParserFacade.get(typeSolver).solve(creation, withLambdas);
             if (constructor.isSolved()) {
                 return typeOfDiamond(
-                        context, creation, constructor.getCorrespondingDeclaration(), withCalls, typeSolver);
+                        context,
+                        creation,
+                        constructor.getCorrespondingDeclaration(),
+                        withCalls,
+                        withLambdas,
+                        typeSolver);
             }
         }
         if (withCalls && expression.isMethodCallExpr() && isAffectedByParameter(declaredType, argumentType)) {
             MethodCallExpr call = expression.asMethodCallExpr();
             MethodUsage method = JavaParserFacade.get(typeSolver).solveMethodAsUsage(call);
             if (isInferred(call, method)) {
-                return typeOfCall(context, call, method, typeSolver);
+                return typeOfCall(context, call, method, withLambdas, typeSolver);
             }
         }
         ResolvedType type = context.withUnknownTypeParameters(
@@ -377,7 +442,7 @@ public final class MethodInference {
     /**
      * Is the argument, or one of its possible values, a lambda or a method reference?
      */
-    private static boolean hasFunction(Expression argument) {
+    public static boolean hasFunction(Expression argument) {
         if (argument.isEnclosedExpr()) {
             return hasFunction(argument.asEnclosedExpr().getInner());
         }
@@ -432,7 +497,11 @@ public final class MethodInference {
     }
 
     private static ResolvedType typeOfCall(
-            InferenceContext context, MethodCallExpr call, MethodUsage method, TypeSolver typeSolver) {
+            InferenceContext context,
+            MethodCallExpr call,
+            MethodUsage method,
+            boolean withLambdas,
+            TypeSolver typeSolver) {
         ResolvedMethodDeclaration declaration = method.getDeclaration();
         List<ResolvedTypeParameterDeclaration> typeParameters = declaration.getTypeParameters();
         TypeParameterSubstitution inferenceVariables = context.newInferenceVariables(typeParameters);
@@ -449,6 +518,7 @@ public final class MethodInference {
                 argumentTypes,
                 call.getArguments(),
                 true,
+                withLambdas,
                 typeSolver);
         for (Pair<ResolvedTypeParameterDeclaration, ResolvedType> variable : inferenceVariables.getValues()) {
             // It can come from a method reference
@@ -465,12 +535,11 @@ public final class MethodInference {
             ObjectCreationExpr creation,
             ResolvedConstructorDeclaration constructor,
             boolean withCalls,
+            boolean withLambdas,
             TypeSolver typeSolver) {
         List<ResolvedTypeParameterDeclaration> typeParameters = typeParametersOfDiamond(constructor);
         TypeParameterSubstitution inferenceVariables = context.newInferenceVariables(typeParameters);
-        List<ResolvedType> argumentTypes = creation.getArguments().stream()
-                .map(argument -> JavaParserFacade.get(typeSolver).getType(argument))
-                .collect(Collectors.toList());
+        List<ResolvedType> argumentTypes = argumentTypesOfDiamond(creation.getArguments(), withLambdas, typeSolver);
         addArguments(
                 context,
                 constructor,
@@ -479,6 +548,7 @@ public final class MethodInference {
                 argumentTypes,
                 creation.getArguments(),
                 withCalls,
+                withLambdas,
                 typeSolver);
         return inferenceVariables.apply(ReferenceTypeImpl.undeterminedParameters(constructor.declaringType()));
     }

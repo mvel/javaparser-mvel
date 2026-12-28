@@ -37,9 +37,32 @@ import java.util.Optional;
 /**
  * Compatibility of the body of a lambda expression with void and non-void functional methods (JLS 15.27.2).
  */
-final class LambdaBodies {
+public final class LambdaBodies {
 
     private LambdaBodies() {}
+
+    /**
+     * @return the expressions that the lambda can return. An expression body is one also if the lambda returns void.
+     */
+    public static List<Expression> results(LambdaExpr lambdaExpr) {
+        List<Expression> results = new ArrayList<>();
+        if (lambdaExpr.getBody() instanceof ExpressionStmt) {
+            results.add(((ExpressionStmt) lambdaExpr.getBody()).getExpression());
+        } else {
+            returnStatements(lambdaExpr.getBody())
+                    .forEach(returnStmt -> returnStmt.getExpression().ifPresent(results::add));
+        }
+        return results;
+    }
+
+    /**
+     * Do the types of the parameters come from the place where the lambda is?
+     */
+    public static boolean isImplicitlyTyped(LambdaExpr lambdaExpr) {
+        return lambdaExpr.getParameters().stream()
+                .anyMatch(parameter -> parameter.getType().isUnknownType()
+                        || parameter.getType().isVarType());
+    }
 
     /**
      * @return the return statements that return from the given lambda body, i.e. without the ones of the lambda

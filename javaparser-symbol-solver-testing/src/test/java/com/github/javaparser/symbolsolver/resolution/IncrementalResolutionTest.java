@@ -558,12 +558,18 @@ class IncrementalResolutionTest {
             + " void n(long y) { probe(y); probe(x); probe(z); var w = f(z); probe(w); probe(s()); }"
             + " <T> List<T> h(T t) { return null; } <T> T k(T t) { return t; } <T> void p(List<T> l, T t) {}"
             + " List<Object> o = h(z); List<Object> r(int a) { List<Object> t = k(h(a)); p(t, h(x)); p(h(a), y);"
-            + "   Supplier<List<Object>> u = () -> h(a); t = z > 0 ? h(y) : k(h(x)); return h(a); } }";
+            + "   Supplier<List<Object>> u = () -> h(a); t = z > 0 ? h(y) : k(h(x)); return h(a); }"
+            + " static class N<P, Q> { N(P p, Function<? super P, ? extends Q> f) {} N(Supplier<Q> s) {} Q q() { return null; } }"
+            + " N<Object, Object> n = new N<>(z, e -> h(e)); void v(int a) { var c = new N<>(a, e -> f(e)); probe(c.q());"
+            + "   N<Integer, Object> d = new N<>(() -> h(x)); probe(new N<>(new N<>(() -> y), e -> e.q())); } }";
 
     private static final String[] EXPRESSIONS = {
         "new ArrayList<>()",
         "new ArrayList<>(List.of())",
         "new ArrayList<>(List.of(x))",
+        "new N<>(() -> x)",
+        "new N<>(x, e -> e)",
+        "new N<>(a, e -> new N<>(e, i -> h(i)))",
         "1",
         "2L",
         "\"s\"",
@@ -591,6 +597,8 @@ class IncrementalResolutionTest {
         "var z = 1;",
         "List<Object> z = new ArrayList<>(List.of(x));",
         "{ var z = new ArrayList<>(List.of()); probe(z.get(0)); }",
+        "{ var z = new N<>(a, e -> f(e)); probe(z.q()); }",
+        "N<String, Object> z = new N<>(x, e -> { return h(e); });",
         "probe(x);",
         "probe(a + z);",
         "return null;",

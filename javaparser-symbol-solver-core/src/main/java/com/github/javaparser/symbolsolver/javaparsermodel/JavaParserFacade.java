@@ -299,6 +299,14 @@ public class JavaParserFacade {
         return res;
     }
 
+    private static Expression withoutParentheses(Expression expression) {
+        Expression inner = expression;
+        while (inner.isEnclosedExpr()) {
+            inner = inner.asEnclosedExpr().getInner();
+        }
+        return inner;
+    }
+
     private void solveArguments(
             Node node,
             NodeList<Expression> args,
@@ -307,8 +315,15 @@ public class JavaParserFacade {
             List<LambdaArgumentTypePlaceholder> placeholders) {
         int i = 0;
         for (Expression parameterValue : args) {
-            while (parameterValue instanceof EnclosedExpr) {
-                parameterValue = ((EnclosedExpr) parameterValue).getInner();
+            parameterValue = withoutParentheses(parameterValue);
+            if (MethodInference.hasFunction(parameterValue)) {
+                // The two values of a conditional expression are for the same functional interface
+                while (parameterValue.isConditionalExpr()) {
+                    ConditionalExpr conditional = parameterValue.asConditionalExpr();
+                    Expression thenExpr = conditional.getThenExpr();
+                    parameterValue = withoutParentheses(
+                            MethodInference.hasFunction(thenExpr) ? thenExpr : conditional.getElseExpr());
+                }
             }
             // In order to resolve a call with a lambda expr as an argument, the functional interface implemented
             // by that lambda must be determined. This is done by collecting the candidate functional methods in
@@ -482,7 +497,18 @@ public class JavaParserFacade {
         return contextual(
                 ResolvedTypesCache.ContextualKind.METHOD_WITH_TARGET,
                 call,
-                () -> CallTypes.withTarget(call, solveMethodWithoutTarget(call), typeSolver));
+                () -> CallTypes.withTarget(call, solveMethodWithoutTarget(call), true, typeSolver));
+    }
+
+    /**
+     * As {@link #solveMethodWithTarget}, but without considering the lambdas whose parameters do not have a type yet:
+     * it is what gives them one (JLS 18.5.2.2).
+     */
+    MethodUsage solveMethodForLambdas(MethodCallExpr call) {
+        return contextual(
+                ResolvedTypesCache.ContextualKind.METHOD_FOR_LAMBDAS,
+                call,
+                () -> CallTypes.withTarget(call, solveMethodAsUsage(call), false, typeSolver));
     }
 
     /**
@@ -493,7 +519,17 @@ public class JavaParserFacade {
         return contextual(
                 ResolvedTypesCache.ContextualKind.METHOD_WITH_TARGET,
                 creation,
-                () -> CallTypes.typeArgumentsOfDiamond(creation, typeSolver));
+                () -> CallTypes.typeArgumentsOfDiamond(creation, true, typeSolver));
+    }
+
+    /**
+     * As {@link #solveDiamondWithTarget}, but without considering the lambdas whose parameters do not have a type yet.
+     */
+    TypeParameterSubstitution solveDiamondForLambdas(ObjectCreationExpr creation) {
+        return contextual(
+                ResolvedTypesCache.ContextualKind.METHOD_FOR_LAMBDAS,
+                creation,
+                () -> CallTypes.typeArgumentsOfDiamond(creation, false, typeSolver));
     }
 
     /**

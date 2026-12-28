@@ -65,7 +65,6 @@ import com.github.javaparser.symbolsolver.resolution.typeinference.TypeHelper;
 import com.github.javaparser.symbolsolver.resolution.typeinference.UndeterminedTypeParameters;
 import com.github.javaparser.utils.Log;
 import com.google.common.collect.ImmutableList;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -621,32 +620,26 @@ public class TypeExtractor extends DefaultVisitorAdapter {
     @Override
     public ResolvedType visit(ObjectCreationExpr node, Boolean solveLambdas) {
         ResolvedType type = facade.convertToUsage(node.getType());
-        if (node.getType().isUsingDiamondOperator()
-                && !node.getArguments().isEmpty()
-                && type.isReferenceType()
-                && node.getArguments().stream()
-                        .noneMatch(argument -> argument.isLambdaExpr() || argument.isMethodReferenceExpr())) {
-            return inferDiamond(node, type.asReferenceType());
+        if (node.getType().isUsingDiamondOperator() && !node.getArguments().isEmpty() && type.isReferenceType()) {
+            return inferDiamond(node, type.asReferenceType(), solveLambdas);
         }
         return type;
     }
 
-    private ResolvedType inferDiamond(ObjectCreationExpr node, ResolvedReferenceType type) {
+    private ResolvedType inferDiamond(ObjectCreationExpr node, ResolvedReferenceType type, boolean solveLambdas) {
         try {
-            SymbolReference<ResolvedConstructorDeclaration> constructor = facade.solve(node);
+            SymbolReference<ResolvedConstructorDeclaration> constructor = facade.solve(node, solveLambdas);
             if (constructor.isSolved() && type.getTypeDeclaration().isPresent()) {
-                List<ResolvedType> argumentTypes = new ArrayList<>();
-                node.getArguments().forEach(argument -> argumentTypes.add(facade.getType(argument)));
                 return MethodInference.inferDiamond(
                                 constructor.getCorrespondingDeclaration(),
-                                argumentTypes,
                                 node.getArguments(),
+                                solveLambdas,
                                 typeSolver)
                         .<ResolvedType>map(typeArguments ->
                                 new ReferenceTypeImpl(type.getTypeDeclaration().get(), typeArguments))
                         .orElse(type);
             }
-        } catch (UnsolvedSymbolException | ConflictingGenericTypesException e) {
+        } catch (UnsolvedSymbolException | ConflictingGenericTypesException | MethodAmbiguityException e) {
             // The class is known even if the arguments are not
         }
         return type;
@@ -792,7 +785,7 @@ public class TypeExtractor extends DefaultVisitorAdapter {
         // The target type of a constructor argument is the type of the *constructor parameter* at that position (e.g.
         // Runnable for Thread(Runnable target)), not the type of the object being constructed.
         // See: https://github.com/javaparser/javaparser/issues/3626
-        Optional<ResolvedType> targetType = TargetTypes.of(node, typeSolver);
+        Optional<ResolvedType> targetType = TargetTypes.of(node, solveLambdas, typeSolver);
         if (targetType.isPresent()) {
             return solveLambdas ? resolveLambda(node, targetType.get()) : targetType.get();
         }
@@ -994,7 +987,7 @@ public class TypeExtractor extends DefaultVisitorAdapter {
             return rmd.getParam(pos).getType();
         }
         // Otherwise the type is the one expected by the variable, the assignment, the return statement...
-        Optional<ResolvedType> targetType = TargetTypes.of(node, typeSolver);
+        Optional<ResolvedType> targetType = TargetTypes.of(node, solveLambdas, typeSolver);
         if (targetType.isPresent()) {
             return targetType.get();
         }
