@@ -564,4 +564,9 @@ public abstract class VoidVisitorWithDefaults<A> implements VoidVisitor<A> {
     public void visit(final MarkdownComment n, final A arg) {
         defaultAction(n, arg);
     }
+
+    @Override
+    public void visitExtensionNode(final Node n, final A arg) {
+        defaultAction(n, arg);
+    }
 }

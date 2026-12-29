@@ -570,4 +570,9 @@ public abstract class GenericVisitorWithDefaults<R, A> implements GenericVisitor
     public R visit(final MarkdownComment n, final A arg) {
         return defaultAction(n, arg);
     }
+
+    @Override
+    public R visitExtensionNode(final Node n, final A arg) {
+        return defaultAction(n, arg);
+    }
 }

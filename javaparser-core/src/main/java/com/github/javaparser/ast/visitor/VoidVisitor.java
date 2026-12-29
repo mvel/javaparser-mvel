@@ -245,4 +245,18 @@ public interface VoidVisitor<A> {
     void visit(MatchAllPatternExpr n, A arg);
 
     void visit(MarkdownComment n, A arg);
+
+    /**
+     * Visits a node whose class is not part of JavaParser, for example one of a language that extends Java.
+     * The {@code accept} methods of such a node call this method, because there is no {@code visit} method for its class.
+     * <p>
+     * A visitor that supports these nodes has to override this method. Otherwise it fails, instead of ignoring a part of
+     * the AST.
+     *
+     * @throws UnsupportedOperationException unless it is overridden
+     */
+    default void visitExtensionNode(Node n, A arg) {
+        throw new UnsupportedOperationException(getClass().getName() + " does not support the extension node "
+                + n.getClass().getName());
+    }
 }
