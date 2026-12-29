@@ -116,12 +116,23 @@ public class JavaParserAnonymousClassDeclaration extends AbstractClassDeclaratio
         if (superRRTD == null) {
             return Optional.empty();
         }
+        ClassOrInterfaceType superType = wrappedNode.getType();
+        if (superType.getTypeArguments().isPresent() && !superType.isUsingDiamondOperator()) {
+            // The type arguments are not resolved inside the anonymous class
+            Context context = new ObjectCreationContext(wrappedNode, typeSolver);
+            return Optional.of(new ReferenceTypeImpl(
+                    superRRTD,
+                    superType.getTypeArguments().get().stream()
+                            .map(typeArgument ->
+                                    JavaParserFacade.get(typeSolver).convert(typeArgument, context))
+                            .collect(Collectors.toList())));
+        }
         return Optional.of(new ReferenceTypeImpl(superRRTD));
     }
 
     @Override
     public List<ResolvedReferenceType> getInterfaces() {
-        return superTypeDeclaration.asReferenceType().getAncestors().stream()
+        return ancestorsOfSuperType(false).stream()
                 .filter(type -> type.getTypeDeclaration().isPresent())
                 .filter(type -> type.getTypeDeclaration().get().isInterface())
                 .collect(Collectors.toList());
@@ -148,9 +159,22 @@ public class JavaParserAnonymousClassDeclaration extends AbstractClassDeclaratio
         getSuperClass().ifPresent(builder::add);
 
         // All all ancestors of the super type..?
-        builder.addAll(superTypeDeclaration.asReferenceType().getAncestors(acceptIncompleteList));
+        builder.addAll(ancestorsOfSuperType(acceptIncompleteList));
 
         return builder.build();
+    }
+
+    private List<ResolvedReferenceType> ancestorsOfSuperType(boolean acceptIncompleteList) {
+        List<ResolvedReferenceType> ancestors =
+                superTypeDeclaration.asReferenceType().getAncestors(acceptIncompleteList);
+        return getSuperClass()
+                .map(superClass -> ancestors.stream()
+                        .map(ancestor -> superClass
+                                .typeParametersMap()
+                                .replaceAll(ancestor)
+                                .asReferenceType())
+                        .collect(Collectors.toList()))
+                .orElse(ancestors);
     }
 
     @Override
