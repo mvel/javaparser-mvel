@@ -26,6 +26,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import com.github.javaparser.ast.CompilationUnit;
 import com.github.javaparser.ast.expr.Expression;
+import com.github.javaparser.ast.expr.MethodCallExpr;
 import com.github.javaparser.ast.expr.MethodReferenceExpr;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -110,7 +111,9 @@ class ConditionalFunctionsTest {
         assertFunctions("Runnable", "run(b ? c ? () -> { } : r : A::nop)");
         assertFunctions("Runnable", "runAll(r, b ? () -> { } : r)");
         assertFunctions("Runnable", "new Thread(b ? A::nop : r)");
-        assertEquals("void", simple(find(body("run(b ? () -> { } : r);"), "run(b ? () -> {\n} : r)")));
+        MethodCallExpr call =
+                body("run(b ? () -> { } : r);").findFirst(MethodCallExpr.class).get();
+        assertEquals("void", simple(call));
     }
 
     @Test
