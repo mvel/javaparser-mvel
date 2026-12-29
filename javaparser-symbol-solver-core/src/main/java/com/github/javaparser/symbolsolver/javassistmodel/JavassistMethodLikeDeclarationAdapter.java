@@ -112,6 +112,12 @@ public class JavassistMethodLikeDeclarationAdapter {
                     "No exception with index %d. Number of exceptions: %d", index, getNumberOfSpecifiedExceptions()));
         }
 
+        // The generic signature has them only if one is a type parameter
+        if (methodSignature.getExceptionTypes().length == exceptions.length) {
+            return JavassistUtils.signatureTypeToType(
+                    methodSignature.getExceptionTypes()[index], typeSolver, declaration);
+        }
+
         ResolvedReferenceTypeDeclaration typeDeclaration = typeSolver.solveType(exceptions[index]);
         return new ReferenceTypeImpl(typeDeclaration, Collections.emptyList());
     }

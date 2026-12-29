@@ -290,6 +290,13 @@ If that diamond has a lambda itself, as in `groupingBy(s -> s.length(), () -> ne
 bound of the type parameter that stands for the map says that `x` and `y` are integers. They were of type `Object`. The three
 projects have no such code, and nothing changes in them.
 
+A type parameter that is thrown, as in `<X extends Throwable> void run(Action<X> action) throws X`, is inferred from the
+checked exceptions that the body of the lambda, or the method of the reference, can throw: `X` is `IOException` in
+`run(() -> { throw new IOException(); })`, and `RuntimeException` if there are none. It was not known. What a `try` statement
+catches, throws again, or closes is considered as the JLS says. A type parameter that a class without source throws was
+replaced by its bound. The operands of a conditional expression such as `b ? new ArrayList<>() : null` are also typed with
+their target now. Another 10 expressions of the three projects are better, and none worse.
+
 ### Edits compared with a fresh resolution
 
 `IncrementalResolutionTest` and `DeclarationChangesTest` change an AST at random, resolve some types between the changes, and
@@ -309,8 +316,7 @@ Each rule of the table of [what is discarded](#what-changes) was also broken on 
   has not been reviewed in full by another person.
 - **Changes that bypass the setters** are not noticed. Moving or replacing a node with the API of JavaParser is.
 - These bugs existed before, and remain:
-  - a type parameter that is only thrown, as the `X` of `<X extends Throwable> void run(Action<X> action)`, is not inferred from
-    the body of the lambda;
+  - a call cannot be resolved if one of its arguments is a conditional expression with a lambda, as in `run(b ? () -> {} : r)`;
   - a type parameter that only the body of a lambda determines can remain unknown, e.g. in `f(x -> 1)`;
   - in code that does not compile: if a lambda calls a method that does not exist, whether the parameters of the other lambdas of
     the same call have a type can depend on what was asked before;

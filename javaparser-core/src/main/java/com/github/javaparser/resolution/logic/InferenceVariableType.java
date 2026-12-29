@@ -179,6 +179,16 @@ public class InferenceVariableType implements ResolvedType {
         return resolvedBounds(new HashSet<>()).values().stream().allMatch(Set::isEmpty);
     }
 
+    /**
+     * Is nothing known but supertypes, and is the given type a subtype of all of them?
+     */
+    boolean hasOnlySuperTypesOf(ResolvedType type) {
+        Map<BoundKind, Set<ResolvedType>> resolvedBounds = resolvedBounds(new HashSet<>());
+        return resolvedBounds.get(BoundKind.EQUAL).isEmpty()
+                && resolvedBounds.get(BoundKind.LOWER).isEmpty()
+                && resolvedBounds.get(BoundKind.UPPER).stream().allMatch(upper -> isSubtype(type, upper));
+    }
+
     boolean isSameAsOneOf(Collection<InferenceVariableType> variables) {
         Set<InferenceVariableType> same = new LinkedHashSet<>();
         addEqualVariables(same, new HashSet<>());

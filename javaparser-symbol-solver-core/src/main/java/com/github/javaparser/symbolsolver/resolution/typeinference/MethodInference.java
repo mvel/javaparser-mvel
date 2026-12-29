@@ -42,6 +42,7 @@ import com.github.javaparser.resolution.types.ResolvedTypeVariable;
 import com.github.javaparser.resolution.types.parametrization.ResolvedTypeParametersMap;
 import com.github.javaparser.resolution.types.parametrization.TypeParameterSubstitution;
 import com.github.javaparser.symbolsolver.javaparsermodel.JavaParserFacade;
+import com.github.javaparser.symbolsolver.javaparsermodel.ThrownExceptions;
 import com.github.javaparser.utils.Pair;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -416,6 +417,10 @@ public final class MethodInference {
             boolean withCalls,
             boolean withLambdas,
             TypeSolver typeSolver) {
+        if (typeParameters.stream()
+                .anyMatch(typeParameter -> ThrownExceptions.isException(typeParameter, typeSolver))) {
+            method.getSpecifiedExceptions().forEach(type -> context.markAsThrown(withInferenceVariables.apply(type)));
+        }
         int params = method.getNumberOfParams();
         for (int i = 0; i < argumentTypes.size(); i++) {
             ResolvedType argumentType = argumentTypes.get(i);
@@ -567,6 +572,16 @@ public final class MethodInference {
         return !call.getTypeArguments().isPresent()
                 && !typeParameters.isEmpty()
                 && method.getDeclaration().getReturnType().mention(typeParameters);
+    }
+
+    /**
+     * Has the method a type parameter for an exception? What a lambda throws can depend on it, also if the type of the
+     * call does not.
+     */
+    public static boolean isExceptionInferred(MethodCallExpr call, MethodUsage method, TypeSolver typeSolver) {
+        return !call.getTypeArguments().isPresent()
+                && method.getDeclaration().getTypeParameters().stream()
+                        .anyMatch(typeParameter -> ThrownExceptions.isException(typeParameter, typeSolver));
     }
 
     private static ResolvedType typeOfCall(

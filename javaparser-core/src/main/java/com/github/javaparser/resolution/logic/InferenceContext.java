@@ -60,6 +60,11 @@ public class InferenceContext {
 
     private final List<InferenceVariableType> notFree = new ArrayList<>();
 
+    /**
+     * The ones that a method throws.
+     */
+    private final List<InferenceVariableType> thrown = new ArrayList<>();
+
     private int nextInferenceVariableId = 0;
 
     /**
@@ -213,6 +218,15 @@ public class InferenceContext {
     }
 
     /**
+     * The type is in the throws clause of the method that is called, or of a functional method (JLS 18.1.3).
+     */
+    public void markAsThrown(ResolvedType type) {
+        if (type instanceof InferenceVariableType) {
+            thrown.add((InferenceVariableType) type);
+        }
+    }
+
+    /**
      * A type parameter that nothing gives a type to is its own bound, usually Object (JLS 18.4). The ones of the
      * arguments come first, because the type of the call can depend on them: the elements of asList(List.of(), List.of(1))
      * are a List&lt;Object&gt; and a List&lt;Integer&gt;.
@@ -227,13 +241,30 @@ public class InferenceContext {
         Collections.reverse(variables);
         variables.addAll(inferenceVariableTypes);
         for (InferenceVariableType variable : variables) {
-            if (variable.getCorrespondingTp() != null
-                    && !variable.isSameAsOneOf(notFree)
-                    && !isSelfBounded(variable.getCorrespondingTp())
-                    && variable.isFree()) {
+            if (variable.getCorrespondingTp() == null || variable.isSameAsOneOf(notFree)) {
+                continue;
+            }
+            if (variable.isSameAsOneOf(thrown) && isRuntimeException(variable)) {
+                variable.registerEquivalentType(runtimeException());
+            } else if (!isSelfBounded(variable.getCorrespondingTp()) && variable.isFree()) {
                 variable.registerEquivalentType(boundOf(variable.getCorrespondingTp()));
             }
         }
+    }
+
+    /**
+     * What throws nothing that has to be declared throws a RuntimeException, if its bounds allow it (JLS 18.4).
+     */
+    private boolean isRuntimeException(InferenceVariableType variable) {
+        ResolvedType runtimeException = runtimeException();
+        return variable.hasOnlySuperTypesOf(runtimeException)
+                && variable.getCorrespondingTp().getBounds().stream()
+                        .filter(ResolvedTypeParameterDeclaration.Bound::isExtends)
+                        .allMatch(bound -> bound.getType().erasure().isAssignableBy(runtimeException));
+    }
+
+    private ResolvedType runtimeException() {
+        return new ReferenceTypeImpl(typeSolver.solveType(RuntimeException.class.getCanonicalName()));
     }
 
     /**

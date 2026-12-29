@@ -104,6 +104,6 @@ public class ReflectionConstructorDeclaration implements ResolvedConstructorDecl
         if (index < 0 || index >= getNumberOfSpecifiedExceptions()) {
             throw new IllegalArgumentException();
         }
-        return ReflectionFactory.typeUsageFor(this.constructor.getExceptionTypes()[index], typeSolver);
+        return ReflectionFactory.typeUsageFor(this.constructor.getGenericExceptionTypes()[index], typeSolver);
     }
 }

@@ -40,6 +40,7 @@ import com.github.javaparser.ast.nodeTypes.NodeWithArguments;
 import com.github.javaparser.ast.stmt.ExpressionStmt;
 import com.github.javaparser.ast.stmt.ForEachStmt;
 import com.github.javaparser.ast.stmt.SwitchEntry;
+import com.github.javaparser.ast.stmt.ThrowStmt;
 import com.github.javaparser.resolution.MethodUsage;
 import com.github.javaparser.resolution.TypeSolver;
 import com.github.javaparser.resolution.declarations.AssociableToAST;
@@ -59,8 +60,11 @@ import com.github.javaparser.resolution.types.ResolvedType;
 import com.github.javaparser.resolution.types.ResolvedWildcard;
 import com.github.javaparser.resolution.types.parametrization.TypeParameterSubstitution;
 import com.github.javaparser.symbolsolver.resolution.typeinference.FunctionArguments;
+import com.github.javaparser.symbolsolver.resolution.typeinference.LeastUpperBoundLogic;
 import com.github.javaparser.symbolsolver.resolution.typeinference.MethodInference;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.stream.Collectors;
@@ -98,7 +102,13 @@ public final class CallTypes {
             // Both operands are the same diamond, or something else that is a raw type
             return withTarget(inner.asConditionalExpr().getThenExpr(), type, typeSolver);
         }
-        if (!(inner instanceof MethodCallExpr) || !hasTypeArguments(type) && !isRawType(type)) {
+        if (inner.isConditionalExpr() && !isKnown(type, inner)) {
+            return typeOfOperands(inner.asConditionalExpr(), type, typeSolver);
+        }
+        if (!(inner instanceof MethodCallExpr)
+                || !hasTypeArguments(type)
+                        && !isRawType(type)
+                        && inner.asMethodCallExpr().getArguments().stream().noneMatch(MethodInference::hasFunction)) {
             return type;
         }
         MethodCallExpr call = (MethodCallExpr) inner;
@@ -116,10 +126,32 @@ public final class CallTypes {
     }
 
     /**
+     * The type of a conditional expression such as {@code b ? new ArrayList<>() : null} or
+     * {@code b ? f(() -> 1) : f(() -> 2)}, if it is not known without the target type or the lambdas of its operands.
+     */
+    private static ResolvedType typeOfOperands(ConditionalExpr conditional, ResolvedType type, TypeSolver typeSolver) {
+        JavaParserFacade facade = JavaParserFacade.get(typeSolver);
+        ResolvedType thenType =
+                withTarget(conditional.getThenExpr(), facade.getType(conditional.getThenExpr()), typeSolver);
+        ResolvedType elseType =
+                withTarget(conditional.getElseExpr(), facade.getType(conditional.getElseExpr()), typeSolver);
+        if (thenType.equals(elseType) || elseType.isNull()) {
+            return thenType;
+        }
+        if (thenType.isNull()) {
+            return elseType;
+        }
+        if (!thenType.isReferenceType() || !elseType.isReferenceType()) {
+            return type;
+        }
+        return LeastUpperBoundLogic.of().lub(new LinkedHashSet<>(Arrays.asList(thenType, elseType)));
+    }
+
+    /**
      * What a lambda or a method reference returns can be open, as in {@code groupingBy(f, TreeMap::new, toList())}.
      */
     private static ResolvedType typeOfFunction(Expression function, ResolvedType type, TypeSolver typeSolver) {
-        if (isKnown(type, function) && !mentionsRawType(type) || hasOpenException(type)) {
+        if (isKnown(type, function) && !mentionsRawType(type)) {
             return type;
         }
         try {
@@ -130,16 +162,6 @@ public final class CallTypes {
             // As for the calls
             return type;
         }
-    }
-
-    /**
-     * Is it unknown what the functional method throws? It follows from the body of the lambda (JLS 18.2.5), which is not
-     * considered.
-     */
-    private static boolean hasOpenException(ResolvedType functionalInterface) {
-        return FunctionalInterfaceLogic.getParametrizedFunctionalMethod(functionalInterface)
-                .filter(method -> method.exceptionTypes().stream().anyMatch(ResolvedType::isTypeVariable))
-                .isPresent();
     }
 
     private static boolean mentionsRawType(ResolvedType type) {
@@ -220,13 +242,7 @@ public final class CallTypes {
         if (!constructor.isPresent() && !creation.getArguments().isEmpty()) {
             return unknown;
         }
-        List<ResolvedType> argumentTypes = new ArrayList<>();
-        for (Expression argument : creation.getArguments()) {
-            argumentTypes.add(
-                    MethodInference.hasFunction(argument)
-                            ? new LambdaArgumentTypePlaceholder(argumentTypes.size())
-                            : facade.getType(argument, false));
-        }
+        List<ResolvedType> argumentTypes = argumentTypes(creation, typeSolver);
         if (constructor.isPresent() && needsUncheckedConversion(creation, constructor.get(), argumentTypes)) {
             return unknown;
         }
@@ -376,6 +392,7 @@ public final class CallTypes {
         return !(parent instanceof FieldAccessExpr
                 || parent instanceof BinaryExpr
                 || parent instanceof UnaryExpr
+                || parent instanceof ThrowStmt
                 || parent instanceof ForEachStmt);
     }
 
@@ -391,18 +408,26 @@ public final class CallTypes {
      * not known or does not matter
      */
     static MethodUsage withTarget(MethodCallExpr call, MethodUsage method, boolean withLambdas, TypeSolver typeSolver) {
-        if (!MethodInference.isInferred(call, method)) {
+        boolean isInferred = MethodInference.isInferred(call, method);
+        boolean isExceptionInferred = MethodInference.isExceptionInferred(call, method, typeSolver);
+        if (!isInferred && !isExceptionInferred) {
             return method;
         }
-        Optional<ResolvedType> place = targetType(call, method.returnType(), withLambdas, typeSolver);
+        Optional<ResolvedType> place =
+                isInferred ? targetType(call, method.returnType(), withLambdas, typeSolver) : Optional.empty();
+        // The value of the call is not used if the lambda that contains it returns nothing
+        boolean hasNoTarget = !isInferred
+                || place.filter(ResolvedType::isVoid).isPresent()
+                || !place.isPresent() && hasNoTarget(call);
+        place = place.filter(type -> !type.isVoid());
         Optional<ResolvedType> targetType = place.filter(type -> isKnown(type, call));
         boolean isPartial = !withLambdas && !targetType.isPresent();
         if (isPartial) {
             targetType = place.flatMap(type -> knownPart(type, call));
         }
         // A target that is not known does not mean that there is none
-        boolean isOpen = (targetType.isPresent() || hasNoTarget(call))
-                && isOpen(call, method.returnType(), withLambdas, typeSolver);
+        boolean isOpen = (targetType.isPresent() || hasNoTarget)
+                && (isExceptionInferred || isOpen(call, method.returnType(), withLambdas, typeSolver));
         if (!targetType.isPresent() && !isOpen) {
             return method;
         }
@@ -423,6 +448,44 @@ public final class CallTypes {
                     typeSolver);
         }
         return result.orElse(method);
+    }
+
+    /**
+     * @return the method with the types that follow from all of its arguments, the lambdas included
+     */
+    static MethodUsage withoutTarget(MethodCallExpr call, MethodUsage method, TypeSolver typeSolver) {
+        List<ResolvedType> argumentTypes = call.getArguments().stream()
+                .map(argument -> JavaParserFacade.get(typeSolver).getType(argument, false))
+                .collect(Collectors.toList());
+        return MethodInference.inferWithTarget(
+                        method, argumentTypes, call.getArguments(), null, false, true, typeSolver)
+                .orElse(method);
+    }
+
+    /**
+     * As {@link #withoutTarget(MethodCallExpr, MethodUsage, TypeSolver)}, for a diamond.
+     */
+    static Optional<TypeParameterSubstitution> withoutTarget(
+            ObjectCreationExpr creation, ResolvedConstructorDeclaration constructor, TypeSolver typeSolver) {
+        return MethodInference.inferDiamondWithTarget(
+                creation,
+                constructor.declaringType(),
+                Optional.of(constructor),
+                argumentTypes(creation, typeSolver),
+                null,
+                true,
+                typeSolver);
+    }
+
+    private static List<ResolvedType> argumentTypes(ObjectCreationExpr creation, TypeSolver typeSolver) {
+        List<ResolvedType> argumentTypes = new ArrayList<>();
+        for (Expression argument : creation.getArguments()) {
+            argumentTypes.add(
+                    MethodInference.hasFunction(argument)
+                            ? new LambdaArgumentTypePlaceholder(argumentTypes.size())
+                            : JavaParserFacade.get(typeSolver).getType(argument, false));
+        }
+        return argumentTypes;
     }
 
     private static Optional<ResolvedType> targetType(

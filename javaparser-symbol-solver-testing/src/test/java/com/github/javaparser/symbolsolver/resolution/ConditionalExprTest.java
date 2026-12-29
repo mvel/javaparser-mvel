@@ -226,7 +226,8 @@ class ConditionalExprTest extends AbstractResolutionTest {
                 .findFirst(ConditionalExpr.class)
                 .get()
                 .calculateResolvedType();
-        assertEquals("java.util.List<T>", rt2.describe());
+        // Nothing says what the elements are, so that both operands are a List<Object>
+        assertEquals("java.util.List<java.lang.Object>", rt2.describe());
         code = "class A { public void m() { Class clazz = true ?  String.class : StringBuilder.class;}}";
         ResolvedType rt5 = StaticJavaParser.parse(code)
                 .findFirst(ConditionalExpr.class)
@@ -239,6 +240,30 @@ class ConditionalExprTest extends AbstractResolutionTest {
                 .get()
                 .calculateResolvedType();
         assertEquals("java.io.Serializable", rt6.describe());
+    }
+
+    @Test
+    void test_operands_whose_type_follows_from_the_target() {
+        assertEquals("java.util.ArrayList<java.lang.String>", typeWithTarget("true ? new ArrayList<>() : null"));
+        assertEquals("java.util.ArrayList<java.lang.String>", typeWithTarget("true ? null : new ArrayList<>()"));
+        assertEquals(
+                "java.util.List<java.lang.String>",
+                typeWithTarget("true ? Collections.emptyList() : new ArrayList<>()"));
+        assertEquals(
+                "java.util.List<java.lang.String>",
+                typeWithTarget("true ? new ArrayList<>() : Collections.emptyList()"));
+        assertEquals(
+                "java.util.List<java.lang.String>",
+                typeWithTarget("true ? Collections.emptyList() : Collections.emptyList()"));
+    }
+
+    private static String typeWithTarget(String conditional) {
+        return StaticJavaParser.parse(
+                        "import java.util.*; class A { void m() { List<String> list = " + conditional + "; } }")
+                .findFirst(ConditionalExpr.class)
+                .get()
+                .calculateResolvedType()
+                .describe();
     }
 
     @Test

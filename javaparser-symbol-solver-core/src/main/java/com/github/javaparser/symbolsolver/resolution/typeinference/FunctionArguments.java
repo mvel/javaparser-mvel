@@ -37,15 +37,20 @@ import com.github.javaparser.resolution.declarations.ResolvedTypeParameterDeclar
 import com.github.javaparser.resolution.logic.ConflictingGenericTypesException;
 import com.github.javaparser.resolution.logic.FunctionalInterfaceLogic;
 import com.github.javaparser.resolution.logic.InferenceContext;
+import com.github.javaparser.resolution.logic.InferenceVariableType;
 import com.github.javaparser.resolution.model.typesystem.ReferenceTypeImpl;
 import com.github.javaparser.resolution.types.ResolvedType;
 import com.github.javaparser.resolution.types.parametrization.TypeParameterSubstitution;
 import com.github.javaparser.symbolsolver.javaparsermodel.JavaParserFacade;
 import com.github.javaparser.symbolsolver.javaparsermodel.LambdaBodies;
+import com.github.javaparser.symbolsolver.javaparsermodel.ThrownExceptions;
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -139,11 +144,13 @@ public final class FunctionArguments {
             return;
         }
         addDeclaredParameters(context, lambda, method, facade);
+        boolean isConsidered = withLambdas || !needsParameterTypes(lambda);
+        addExceptions(context, method, isConsidered, () -> ThrownExceptions.of(lambda.getBody(), typeSolver));
         ResolvedType returnType = boundOf(method.returnType());
         if (returnType.isVoid()) {
             return;
         }
-        if (!withLambdas && needsParameterTypes(lambda)) {
+        if (!isConsidered) {
             context.markAsNotFree(returnType);
             return;
         }
@@ -168,6 +175,40 @@ public final class FunctionArguments {
                 context.markAsNotFree(returnType);
             }
         }
+    }
+
+    /**
+     * If the functional method throws a type parameter, it is a supertype of the checked exceptions that the function
+     * throws and that the functional method does not declare otherwise (JLS 18.2.5).
+     *
+     * @param isConsidered false if the function depends on the types of its parameters, that are not known yet
+     */
+    private static void addExceptions(
+            InferenceContext context,
+            MethodUsage method,
+            boolean isConsidered,
+            Supplier<Collection<ResolvedType>> thrownTypes) {
+        List<ResolvedType> unknown = new ArrayList<>();
+        List<ResolvedType> known = new ArrayList<>();
+        for (ResolvedType type : method.exceptionTypes()) {
+            ResolvedType exception = boundOf(type);
+            (exception instanceof InferenceVariableType ? unknown : known).add(exception);
+        }
+        if (unknown.isEmpty()) {
+            return;
+        }
+        unknown.forEach(context::markAsThrown);
+        try {
+            if (isConsidered) {
+                for (ResolvedType exception : ThrownExceptions.without(thrownTypes.get(), known)) {
+                    unknown.forEach(type -> context.addActualType(type, exception));
+                }
+                return;
+            }
+        } catch (RuntimeException e) {
+            // Something in the body cannot be resolved
+        }
+        unknown.forEach(context::markAsNotFree);
     }
 
     /**
@@ -200,6 +241,12 @@ public final class FunctionArguments {
             TypeSolver typeSolver) {
         JavaParserFacade facade = JavaParserFacade.get(typeSolver);
         ResolvedType returnType = boundOf(method.returnType());
+        addExceptions(
+                context,
+                method,
+                withLambdas || method.getNoParams() == 0,
+                () -> ThrownExceptions.of(
+                        reference, typeOfScope(reference, facade), parameterTypes(context, method), typeSolver));
         try {
             if (reference.getIdentifier().equals("new")) {
                 if (!returnType.isVoid()) {
@@ -216,9 +263,7 @@ public final class FunctionArguments {
                 context.markAsNotFree(returnType);
                 return;
             }
-            List<ResolvedType> parameterTypes = method.getParamTypes().stream()
-                    .map(type -> context.resolve(boundOf(type)))
-                    .collect(Collectors.toList());
+            List<ResolvedType> parameterTypes = parameterTypes(context, method);
             MethodUsage referenced = facade.toMethodUsage(reference, parameterTypes);
             ResolvedType actualType = referenced.returnType();
             List<ResolvedTypeParameterDeclaration> typeParameters =
@@ -240,6 +285,12 @@ public final class FunctionArguments {
         } catch (RuntimeException e) {
             context.markAsNotFree(returnType);
         }
+    }
+
+    private static List<ResolvedType> parameterTypes(InferenceContext context, MethodUsage method) {
+        return method.getParamTypes().stream()
+                .map(type -> context.resolve(boundOf(type)))
+                .collect(Collectors.toList());
     }
 
     /**

@@ -569,7 +569,11 @@ class IncrementalResolutionTest {
             + "   Comparator<List<Integer>> q = Comparator.comparing(e -> e.size() + z); return w(e -> k(f(e))); }"
             + " <P, M extends Map<P, List<P>>> M g(P p, Supplier<M> s) { return null; } void e(boolean b) {"
             + "   var m = g(z, () -> new TreeMap<>()); probe(m); m = g(f(z), TreeMap::new); probe(k(g(y, () -> k(new HashMap<>()))));"
-            + "   Map<Integer, List<Integer>> r = g(z, () -> b ? new TreeMap<>() : new TreeMap<>()); probe(r); } }";
+            + "   Map<Integer, List<Integer>> r = g(z, () -> b ? new TreeMap<>() : new TreeMap<>()); probe(r); }"
+            + " interface D<X extends Exception> { void go() throws X; } <X extends Exception> D<X> u(D<X> d) { return d; }"
+            + " long q(int i) throws java.io.IOException { return i; } int q(String s) throws InterruptedException { return 1; }"
+            + " void d(int a) { var c = u(() -> q(a)); probe(c); probe(u(() -> { try { q(y); } finally { q(z); } }));"
+            + "   var i = u(() -> { try { q(a); q(y); } catch (java.io.IOException e) { } }); probe(i); } }";
 
     private static final String[] EXPRESSIONS = {
         "new ArrayList<>()",
@@ -586,6 +590,9 @@ class IncrementalResolutionTest {
         "g(x, () -> new TreeMap<>((d, e) -> h(d)))",
         "g(a, HashMap::new)",
         "w((List<String> e) -> new ArrayList<>(e))",
+        "u(() -> q(x))",
+        "u(() -> { q(a); throw new Exception(); })",
+        "q(y)",
         "1",
         "2L",
         "\"s\"",
@@ -618,6 +625,9 @@ class IncrementalResolutionTest {
         "{ Function<String, Object> z = w((var e) -> f(e)); probe(z); }",
         "Function<Integer, Object> z = t(e -> x, e -> h(e));",
         "{ var z = g(y, () -> { return new TreeMap<>(); }); probe(z.get(y)); }",
+        "{ var z = u(() -> { if (b) { q(a); } }); probe(z); }",
+        "throw new java.io.FileNotFoundException();",
+        "try { q(z); } catch (Exception a) { throw a; }",
         "probe(x);",
         "probe(a + z);",
         "return null;",

@@ -161,7 +161,7 @@ public class ReflectionMethodDeclaration implements ResolvedMethodDeclaration, T
         if (index < 0 || index >= getNumberOfSpecifiedExceptions()) {
             throw new IllegalArgumentException();
         }
-        return ReflectionFactory.typeUsageFor(this.method.getExceptionTypes()[index], typeSolver);
+        return ReflectionFactory.typeUsageFor(this.method.getGenericExceptionTypes()[index], typeSolver);
     }
 
     @Override

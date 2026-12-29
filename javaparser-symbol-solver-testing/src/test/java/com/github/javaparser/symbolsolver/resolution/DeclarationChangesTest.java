@@ -20,6 +20,7 @@
  */
 package com.github.javaparser.symbolsolver.resolution;
 
+import static com.github.javaparser.StaticJavaParser.parseClassOrInterfaceType;
 import static org.junit.jupiter.api.Assertions.*;
 
 import com.github.javaparser.JavaParser;
@@ -27,10 +28,12 @@ import com.github.javaparser.ParserConfiguration;
 import com.github.javaparser.ast.CompilationUnit;
 import com.github.javaparser.ast.ImportDeclaration;
 import com.github.javaparser.ast.Node;
+import com.github.javaparser.ast.NodeList;
 import com.github.javaparser.ast.body.BodyDeclaration;
 import com.github.javaparser.ast.body.MethodDeclaration;
 import com.github.javaparser.ast.body.TypeDeclaration;
 import com.github.javaparser.ast.expr.Expression;
+import com.github.javaparser.ast.type.ReferenceType;
 import com.github.javaparser.symbolsolver.javaparsermodel.JavaParserFacade;
 import com.github.javaparser.symbolsolver.resolution.typesolvers.CombinedTypeSolver;
 import com.github.javaparser.symbolsolver.resolution.typesolvers.MemoryTypeSolver;
@@ -284,7 +287,7 @@ class DeclarationChangesTest {
     private static final String FIRST = "import java.util.List; import static java.lang.Math.max;"
             + " interface F { String call(int i); default int other() { return 1; } }"
             + " enum E { P, Q(v -> v.length()); E() { } E(java.util.function.Function<String, Integer> g) { } int e; }"
-            + " class B<T> { protected long x; T t; List<String> l; String s() { return null; } int f(Object o) { return 1; }"
+            + " class B<T> { protected long x; T t; List<String> l; String s() { return null; } int f(Object o) throws java.io.IOException { return 1; }"
             + "   static int k; class I { int x; int in() { return x; } } B() { } B(F f) { } }";
 
     private static final String SECOND = "import java.util.Map; import static java.lang.Math.*;"
@@ -295,7 +298,10 @@ class DeclarationChangesTest {
             + " void o() { probe(new B<String>(j -> { probe(j); return \"\"; }).x); probe(l2.get(\"a\")); probe(e.e); }"
             + " Object anonymous = new Object() { int y; int u() { probe(y); return y; } };"
             + " class I2 extends I { void v() { probe(x); probe(in()); class L { int y; void r() { probe(y); } } } }"
-            + " @Deprecated int last() { for (var c : l) { probe(c); } l.forEach(c -> probe(c)); return y; } }";
+            + " @Deprecated int last() { for (var c : l) { probe(c); } l.forEach(c -> probe(c)); return y; }"
+            + " interface D<X extends Exception> { void go() throws X; } <X extends Exception> D<X> u(D<X> d) { return d; }"
+            + " class R implements AutoCloseable { public void close() throws java.sql.SQLException { } }"
+            + " void thrown() { var c = u(() -> f(1)); probe(c); var d = u(() -> { try (R r = new R()) { s(); } }); probe(d); } }";
 
     private static final String[] MEMBERS = {
         "int x;",
@@ -369,7 +375,7 @@ class DeclarationChangesTest {
         BodyDeclaration<?> member = members.isEmpty() ? null : any(members, random);
         String name = any(NAMES, random);
         String newType = any(TYPES, random);
-        switch (random.nextInt(10)) {
+        switch (random.nextInt(11)) {
             case 0: {
                 String code = any(MEMBERS, random);
                 type.getMembers().add(random.nextInt(members.size() + 1), (BodyDeclaration) member(code));
@@ -435,6 +441,17 @@ class DeclarationChangesTest {
                 }
                 return "change an import: " + cu.getImports();
             }
+            case 9:
+                if (member instanceof MethodDeclaration) {
+                    NodeList<ReferenceType> exceptions = ((MethodDeclaration) member).getThrownExceptions();
+                    if (exceptions.isEmpty()) {
+                        exceptions.add(parseClassOrInterfaceType(random.nextBoolean() ? "Exception" : "Error"));
+                    } else {
+                        exceptions.remove(0);
+                    }
+                    return "a method throws " + exceptions;
+                }
+                return "nothing";
             default: {
                 // a type, or a member with its cached types, is moved
                 if (member == null || random.nextInt(3) > 0 || member.toString().contains("probe(Object")) {

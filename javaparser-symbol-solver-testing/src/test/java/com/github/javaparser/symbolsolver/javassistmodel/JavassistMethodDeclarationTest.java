@@ -32,6 +32,8 @@ import com.github.javaparser.symbolsolver.resolution.typesolvers.JarTypeSolver;
 import com.github.javaparser.symbolsolver.resolution.typesolvers.ReflectionTypeSolver;
 import java.io.IOException;
 import java.nio.file.Path;
+import javassist.ClassPool;
+import javassist.NotFoundException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -83,6 +85,17 @@ public class JavassistMethodDeclarationTest extends AbstractSymbolResolutionTest
         ResolvedParameterDeclaration param = method.getParam(0);
 
         assertThat(param.describeType(), is("java.util.List<T>"));
+    }
+
+    @Test
+    void getSpecifiedException_forTypeParameter() throws NotFoundException {
+        JavassistMethodDeclaration method = new JavassistMethodDeclaration(
+                ClassPool.getDefault()
+                        .get("java.util.Optional")
+                        .getMethod("orElseThrow", "(Ljava/util/function/Supplier;)Ljava/lang/Object;"),
+                typeSolver);
+
+        assertThat(method.getSpecifiedException(0).describe(), is("X"));
     }
 
     @Test

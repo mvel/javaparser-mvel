@@ -73,6 +73,7 @@ import com.github.javaparser.ast.stmt.Statement;
 import com.github.javaparser.ast.stmt.SwitchEntry;
 import com.github.javaparser.ast.stmt.SwitchStmt;
 import com.github.javaparser.ast.stmt.ThrowStmt;
+import com.github.javaparser.ast.stmt.TryStmt;
 import com.github.javaparser.ast.stmt.WhileStmt;
 import com.github.javaparser.resolution.SymbolResolver;
 import com.github.javaparser.resolution.types.ResolvedType;
@@ -1530,6 +1531,9 @@ public final class ResolvedTypesCache {
         } else if (node instanceof MethodReferenceExpr) {
             names.add(ChangedDeclarations.FUNCTIONAL_METHOD);
             names.add(((MethodReferenceExpr) node).getIdentifier());
+        } else if (node instanceof TryStmt && ((TryStmt) node).getResources().isNonEmpty()) {
+            // What it throws
+            names.add("close");
         }
     }
 
