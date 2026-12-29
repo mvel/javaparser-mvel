@@ -1,16 +1,20 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
-    <parent>
-        <artifactId>javaparser-parent</artifactId>
-        <groupId>org.mvel.javaparser</groupId>
-        <version>3.28.2-mvel3-1-SNAPSHOT</version>
-    </parent>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>org.mvel.javaparser</groupId>
+        <artifactId>javaparser-parent</artifactId>
+        <version>3.29.0-mvel3-1-SNAPSHOT</version>
+    </parent>
 
     <artifactId>javaparser-core-generators</artifactId>
-	<name>${project.groupId}:${project.artifactId}</name>
-	<url>https://github.com/javaparser</url>
+    <name>${project.groupId}:${project.artifactId}</name>
     <description>A code generator framework, and the generators for javaparser-core</description>
+    <url>https://github.com/javaparser</url>
+
+    <properties>
+        <jpms.moduleName>com.github.javaparser.core.generators</jpms.moduleName>
+    </properties>
 
     <dependencies>
         <dependency>
@@ -25,6 +29,25 @@
         </dependency>
     </dependencies>
 
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>biz.aQute.bnd</groupId>
+                <artifactId>bnd-maven-plugin</artifactId>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-jar-plugin</artifactId>
+                <configuration>
+                    <archive>
+                        <!-- Pick up the manifest produced by bnd-maven-plugin's bnd-process goal (MJAR-193). -->
+                        <manifestFile>${project.build.outputDirectory}/META-INF/MANIFEST.MF</manifestFile>
+                    </archive>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+
     <profiles>
         <profile>
             <id>run-generators</id>
@@ -33,15 +56,6 @@
                     <plugin>
                         <groupId>org.codehaus.mojo</groupId>
                         <artifactId>exec-maven-plugin</artifactId>
-                        <executions>
-                            <execution>
-                                <id>generate-javaparser-core</id>
-                                <phase>test</phase>
-                                <goals>
-                                    <goal>java</goal>
-                                </goals>
-                            </execution>
-                        </executions>
                         <configuration>
                             <classpathScope>test</classpathScope>
                             <mainClass>com.github.javaparser.generator.core.CoreGenerator</mainClass>
@@ -49,6 +63,15 @@
                                 <argument>${project.basedir}</argument>
                             </arguments>
                         </configuration>
+                        <executions>
+                            <execution>
+                                <id>generate-javaparser-core</id>
+                                <goals>
+                                    <goal>java</goal>
+                                </goals>
+                                <phase>test</phase>
+                            </execution>
+                        </executions>
                     </plugin>
                 </plugins>
             </build>

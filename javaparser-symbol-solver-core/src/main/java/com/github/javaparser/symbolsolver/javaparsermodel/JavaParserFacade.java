@@ -25,6 +25,7 @@ import static com.github.javaparser.resolution.Navigator.demandParentNode;
 import static com.github.javaparser.resolution.model.SymbolReference.solved;
 import static com.github.javaparser.resolution.model.SymbolReference.unsolved;
 
+import com.github.javaparser.ast.AccessSpecifier;
 import com.github.javaparser.ast.Node;
 import com.github.javaparser.ast.NodeList;
 import com.github.javaparser.ast.ResolvedTypesCache;
@@ -46,9 +47,10 @@ import com.github.javaparser.resolution.types.ResolvedReferenceType;
 import com.github.javaparser.resolution.types.ResolvedType;
 import com.github.javaparser.resolution.types.parametrization.TypeParameterSubstitution;
 import com.github.javaparser.symbolsolver.JavaSymbolSolver;
-import com.github.javaparser.symbolsolver.javaparsermodel.contexts.ClassOrInterfaceDeclarationExtendsContext;
-import com.github.javaparser.symbolsolver.javaparsermodel.contexts.CompilationUnitContext;
 import com.github.javaparser.symbolsolver.javaparsermodel.contexts.FieldAccessContext;
+import com.github.javaparser.symbolsolver.javaparsermodel.contexts.MethodReferenceExprContext;
+import com.github.javaparser.symbolsolver.javaparsermodel.contexts.TypeDeclarationExtendsContext;
+import com.github.javaparser.symbolsolver.javaparsermodel.declarations.ArrayCloneMethodDeclaration;
 import com.github.javaparser.symbolsolver.javaparsermodel.declarations.JavaParserAnonymousClassDeclaration;
 import com.github.javaparser.symbolsolver.javaparsermodel.declarations.JavaParserEnumDeclaration;
 import com.github.javaparser.symbolsolver.javaparsermodel.declarations.JavaParserParameterDeclaration;
@@ -100,8 +102,13 @@ public class JavaParserFacade {
 
     /**
      * This method is used to clear internal caches for the sake of releasing memory.
+     * <p>
+     * Synchronization only protects the instances registry; it does not make JavaParser thread-safe.
+     * Each thread must use its own type solver and AST.
+     *
+     * @see #get(TypeSolver)
      */
-    public static void clearInstances() {
+    public static synchronized void clearInstances() {
         instances.clear();
     }
 
@@ -402,6 +409,18 @@ public class JavaParserFacade {
                 .solveMethod(methodReferenceExpr.getIdentifier(), argumentTypes, false);
     }
 
+    /**
+     * Given a constructor reference (e.g. {@code Foo::new}) find out to which constructor declaration it
+     * corresponds.
+     */
+    public SymbolReference<ResolvedConstructorDeclaration> solveConstructorReference(
+            MethodReferenceExpr methodReferenceExpr) {
+        // pass empty argument list to be populated
+        List<ResolvedType> argumentTypes = new LinkedList<>();
+        return ((MethodReferenceExprContext) JavaParserFactory.getContext(methodReferenceExpr, typeSolver))
+                .solveConstructor(argumentTypes);
+    }
+
     public SymbolReference<ResolvedAnnotationDeclaration> solve(AnnotationExpr annotationExpr) {
         Context context = JavaParserFactory.getContext(annotationExpr, typeSolver);
         SymbolReference<ResolvedTypeDeclaration> typeDeclarationSymbolReference =
@@ -587,7 +606,7 @@ public class JavaParserFacade {
         Node scope = context.getWrappedNode();
         if (!ResolvedTypesCache.storesLookups(scope)
                 // It has the same node as the context of the body, but it does not find the same types
-                || context instanceof ClassOrInterfaceDeclarationExtendsContext) {
+                || context instanceof TypeDeclarationExtendsContext) {
             return search.get();
         }
         Object known = resolvedTypes.getLookup(kind, scope, name);
@@ -596,9 +615,7 @@ public class JavaParserFacade {
         }
         int version = resolvedTypes.version();
         T result = search.get();
-        if (!CompilationUnitContext.isSearchRestricted()) {
-            resolvedTypes.putLookup(kind, scope, name, result, version);
-        }
+        resolvedTypes.putLookup(kind, scope, name, result, version);
         return result;
     }
 
@@ -642,6 +659,138 @@ public class JavaParserFacade {
      * @param paramTypes the types of the parameters of the function type
      * @return the referenced method, with its type parameters and the ones of its type inferred (JLS §15.13.1)
      */
+    /**
+     * The types whose members a call, access or method reference on a scope of type {@code type} looks up.
+     * <p>
+     * The type is reduced to the type(s) carrying the members: the bound of a wildcard, of a type variable (followed
+     * through type variables bounding type variables) or of a lambda parameter constraint, {@code Object} for an
+     * array, an unbounded wildcard or an unbounded type variable, and the common ancestor of a union type. The type
+     * arguments are kept, e.g. {@code Box<String>} for {@code ? extends Box<String>}. Several types are returned for
+     * a type variable bounded by an intersection (JLS §4.4).
+     * <p>
+     * When none of these types is a class, i.e. when they are only interfaces, {@code Object} is added to them: an
+     * interface has the public instance methods of {@code Object} as members (JLS §9.2). Its other methods, e.g. the
+     * protected {@code clone()}, are not members then; callers drop them with
+     * {@link #isMemberOfReceivers(ResolvedMethodDeclaration, Collection)}. The result is therefore never empty.
+     * <p>
+     * Approximation: {@code ? super X} is reduced to {@code X}, which is lenient. By capture conversion (JLS §5.1.10)
+     * such a scope has the type of a fresh type variable whose upper bound is the bound declared for the type
+     * parameter, usually {@code Object}, and {@code X} is only its lower bound, so the members of {@code X} are not
+     * members of the scope. For example, {@code l.get(0).run()} on a {@code List<? super Runnable> l} resolves
+     * here, while javac rejects it.
+     */
+    public Collection<ResolvedReferenceType> findReceiverTypes(ResolvedType type) {
+        Collection<ResolvedReferenceType> result = collectReceiverTypes(type);
+        // An interface has the public instance methods of Object as members (JLS §9.2), and Object is the bound
+        // of a type variable declared without one (JLS §4.4). A class receiver already inherits them from its
+        // superclass. With no receiver, or only interfaces, add Object explicitly. Object then brings its
+        // protected methods too: the callers drop them with isMemberOfReceivers().
+        if (result.stream().noneMatch(JavaParserFacade::isClassReceiver)) {
+            result = new ArrayList<>(result);
+            result.add(new ReferenceTypeImpl(typeSolver.getSolvedJavaLangObject()));
+        }
+        return result;
+    }
+
+    private Collection<ResolvedReferenceType> collectReceiverTypes(ResolvedType type) {
+        if (type.isReferenceType()) {
+            return Collections.singletonList(type.asReferenceType());
+        }
+        if (type.isWildcard()) {
+            if (type.asWildcard().isExtends() || type.asWildcard().isSuper()) {
+                return collectReceiverTypes(type.asWildcard().getBoundedType());
+            }
+            return Collections.singletonList(new ReferenceTypeImpl(typeSolver.getSolvedJavaLangObject()));
+        }
+        if (type.isArray()) {
+            // members of an array are those of Object
+            return Collections.singletonList(new ReferenceTypeImpl(typeSolver.getSolvedJavaLangObject()));
+        }
+        if (type.isTypeVariable()) {
+            Collection<ResolvedReferenceType> result = new ArrayList<>();
+            for (ResolvedTypeParameterDeclaration.Bound bound :
+                    type.asTypeParameter().getBounds()) {
+                result.addAll(collectReceiverTypes(bound.getType()));
+            }
+            return result;
+        }
+        if (type.isConstraint()) {
+            // A ResolvedLambdaConstraintType wraps the inferred bound of an implicit lambda parameter, e.g. `a`
+            // in `Comparator.comparing(a -> a.getName())`; the bound may be `? super A` or a type variable.
+            return collectReceiverTypes(type.asConstraintType().getBound());
+        }
+        if (type.isUnionType()) {
+            return type.asUnionType()
+                    .getCommonAncestor()
+                    .filter(commonAncestor ->
+                            commonAncestor.getTypeDeclaration().isPresent())
+                    .map(Collections::singletonList)
+                    .orElseThrow(() -> new UnsolvedSymbolException(
+                            "No common ancestor available for UnionType" + type.describe()));
+        }
+        throw new UnsupportedOperationException("Cannot resolve members of non-reference type: "
+                + type.getClass().getCanonicalName());
+    }
+
+    /**
+     * The member methods of the type to search for a method reference (JLS §15.13.1): the declared and inherited
+     * methods of {@link #findReceiverTypes(ResolvedType)}, where for an array clone() is public and returns the
+     * array type (JLS §10.7). When the receivers are only interfaces, the methods of Object are restricted to its
+     * public instance methods (JLS §9.2), so that e.g. {@code Runnable::clone} is not resolved.
+     */
+    private Set<MethodUsage> getMethodsOfScopeType(ResolvedType type) {
+        Collection<ResolvedReferenceType> receivers = findReceiverTypes(type);
+        Set<MethodUsage> methods = new LinkedHashSet<>();
+        for (ResolvedReferenceType receiver : receivers) {
+            for (MethodUsage method : receiver.getAllMethodsAsUsages()) {
+                if (isMemberOfReceivers(method.getDeclaration(), receivers)) {
+                    methods.add(method);
+                }
+            }
+        }
+        if (type.isArray()) {
+            Set<MethodUsage> arrayMethods = new LinkedHashSet<>();
+            for (MethodUsage method : methods) {
+                arrayMethods.add(ArrayCloneMethodDeclaration.forReceiver(method, type));
+            }
+            return arrayMethods;
+        }
+        return methods;
+    }
+
+    /**
+     * Whether {@code method}, found by looking up a member of {@code receivers} (as returned by
+     * {@link #findReceiverTypes(ResolvedType)}), is a member of the type they stand for.
+     * <p>
+     * When the receivers are only interfaces, besides {@code Object}, the type has the methods of {@code Object}
+     * only if they are public instance methods (JLS §9.2). This is also the case for a type variable bounded by
+     * interfaces only, whose members are those of a notional interface (JLS §4.4, §4.9). The protected methods of
+     * {@code Object}, e.g. {@code clone()}, are then not members, while they are for a class, an array (JLS §10.7)
+     * or a type variable without a bound. Access control (JLS §6.6) is not checked.
+     */
+    public static boolean isMemberOfReceivers(
+            ResolvedMethodDeclaration method, Collection<ResolvedReferenceType> receivers) {
+        if (!method.declaringType().isJavaLangObject()
+                || (method.accessSpecifier() == AccessSpecifier.PUBLIC && !method.isStatic())) {
+            return true;
+        }
+        boolean onlyInterfaces = receivers.stream().anyMatch(receiver -> !receiver.isJavaLangObject())
+                && receivers.stream()
+                        .filter(receiver -> !receiver.isJavaLangObject())
+                        .noneMatch(JavaParserFacade::isClassReceiver);
+        return !onlyInterfaces;
+    }
+
+    /**
+     * Whether a receiver is known to be a class, which inherits the methods of {@code Object} from its superclass.
+     * A receiver without a type declaration is handled as an interface.
+     */
+    private static boolean isClassReceiver(ResolvedReferenceType receiver) {
+        return receiver.getTypeDeclaration()
+                .map(declaration -> !declaration.isInterface())
+                .orElse(false);
+    }
+
     public MethodUsage toMethodUsage(MethodReferenceExpr methodReferenceExpr, List<ResolvedType> paramTypes) {
         ResolvedMethodDeclaration method =
                 findReferencedMethod(methodReferenceExpr, paramTypes).getDeclaration();
@@ -659,12 +808,15 @@ public class JavaParserFacade {
             argumentTypes = paramTypes.subList(Math.min(1, paramTypes.size()), paramTypes.size());
         }
         TypeParameterSubstitution typeArguments = new TypeParameterSubstitution();
-        if (receiver.isReferenceType() && !receiver.asReferenceType().isRawType()) {
-            for (ResolvedTypeParameterDeclaration typeParameter :
-                    method.declaringType().getTypeParameters()) {
-                receiver.asReferenceType()
-                        .typeParamValue(typeParameter)
-                        .ifPresent(type -> typeArguments.add(typeParameter, type));
+        Collection<ResolvedReferenceType> receivers =
+                receiver.isPrimitive() || receiver.isNull() ? Collections.emptyList() : findReceiverTypes(receiver);
+        for (ResolvedReferenceType type : receivers) {
+            if (!type.isRawType()) {
+                for (ResolvedTypeParameterDeclaration typeParameter :
+                        method.declaringType().getTypeParameters()) {
+                    type.typeParamValue(typeParameter)
+                            .ifPresent(argument -> typeArguments.add(typeParameter, argument));
+                }
             }
         }
         return MethodInference.infer(method, typeArguments, argumentTypes, Collections.emptyList(), typeSolver);
@@ -677,26 +829,29 @@ public class JavaParserFacade {
         Expression scope = methodReferenceExpr.getScope();
         ResolvedType typeOfScope = withoutInferenceBounds(getType(scope));
 
-        // JLS §15.13.1: The scope must be a reference type
-        if (!typeOfScope.isReferenceType()) {
-            throw new UnsupportedOperationException("Cannot resolve method reference on non-reference type: "
-                    + typeOfScope.getClass().getCanonicalName());
-        }
-
-        // Extract the type declaration from the reference type
-        ResolvedReferenceTypeDeclaration resolvedTypeDecl = typeOfScope
-                .asReferenceType()
-                .getTypeDeclaration()
-                .orElseThrow(() ->
-                        new UnsolvedSymbolException("TypeDeclaration unexpectedly empty for type: " + typeOfScope));
-
-        Set<MethodUsage> allMethods = resolvedTypeDecl.getAllMethods();
-        String methodName = methodReferenceExpr.getIdentifier();
+        // MethodReference:
+        //   ExpressionName :: [TypeArguments] Identifier
+        //   Primary :: [TypeArguments] Identifier
+        //   ReferenceType :: [TypeArguments] Identifier
+        //   super :: [TypeArguments] Identifier
+        //   TypeName . super :: [TypeArguments] Identifier
+        //   ClassType :: [TypeArguments] new
+        //   ArrayType :: new
+        //
+        // Unsupported scope types are rejected by findReceiverTypes() in getMethodsOfScopeType().
 
         // JLS §15.12.2.1: "Identify Potentially Applicable Methods"
         // "The class or interface determined by compile-time step 1 (§15.12.1) is searched
         // for all member methods that are potentially applicable to this method invocation."
-        // Filter methods by name first.
+        //
+        // getAllMethodsAsUsages() returns member methods (declared and inherited) with the scope type's
+        // arguments already substituted, so e.g. Class<Sub>::cast reports Sub rather than the type
+        // variable T. This lets poly inference for pipelines like list.stream().map(Sub.class::cast)
+        // refine Stream<Base> to Stream<Sub> without any consumer-side compensation (see #4989, #5080).
+        Set<MethodUsage> allMethods = getMethodsOfScopeType(typeOfScope);
+        String methodName = methodReferenceExpr.getIdentifier();
+
+        // Filter methods by name.
         List<MethodUsage> candidateMethods =
                 allMethods.stream().filter(m -> m.getName().equals(methodName)).collect(Collectors.toList());
 

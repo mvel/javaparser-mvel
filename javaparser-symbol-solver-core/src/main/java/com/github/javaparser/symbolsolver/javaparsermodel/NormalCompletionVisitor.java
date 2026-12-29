@@ -22,7 +22,9 @@ package com.github.javaparser.symbolsolver.javaparsermodel;
 
 import com.github.javaparser.ast.Node;
 import com.github.javaparser.ast.NodeList;
+import com.github.javaparser.ast.body.BodyDeclaration;
 import com.github.javaparser.ast.expr.Expression;
+import com.github.javaparser.ast.expr.LambdaExpr;
 import com.github.javaparser.ast.stmt.*;
 import com.github.javaparser.ast.visitor.GenericVisitorWithDefaults;
 import com.github.javaparser.resolution.TypeSolver;
@@ -129,7 +131,8 @@ public class NormalCompletionVisitor extends GenericVisitorWithDefaults<Boolean,
      * An empty block that is not a switch block can complete normally iff it is reachable.
      *
      * A non-empty block that is not a switch block can complete normally iff the last statement in it can complete
-     * normally.
+     * normally (we assume the last statement is reachable. If it weren't, the code wouldn't compile and
+     * would therefore be unsupported).
      *
      * The first statement in a non-empty block that is not a switch block is reachable iff the block is reachable.
      *
@@ -188,7 +191,7 @@ public class NormalCompletionVisitor extends GenericVisitorWithDefaults<Boolean,
      */
     @Override
     public Boolean visit(WhileStmt whileStmt, Void unused) {
-        return !isTrue(whileStmt.getCondition()) || containsCorrespondingBreak(whileStmt);
+        return !isConstantTrue(whileStmt.getCondition()) || containsCorrespondingBreak(whileStmt);
     }
 
     /**
@@ -205,7 +208,13 @@ public class NormalCompletionVisitor extends GenericVisitorWithDefaults<Boolean,
      */
     @Override
     public Boolean visit(DoStmt doStmt, Void unused) {
-        return !isTrue(doStmt.getCondition()) || containsCorrespondingBreak(doStmt);
+        if (containsCorrespondingBreak(doStmt)) {
+            return true;
+        }
+        if (isConstantTrue(doStmt.getCondition())) {
+            return false;
+        }
+        return doStmt.getBody().accept(this, unused) || containsContinueOf(doStmt);
     }
 
     /**
@@ -216,8 +225,59 @@ public class NormalCompletionVisitor extends GenericVisitorWithDefaults<Boolean,
      */
     @Override
     public Boolean visit(ForStmt forStmt, Void unused) {
-        return !forStmt.getCompare().map(NormalCompletionVisitor::isTrue).orElse(true)
-                || containsCorrespondingBreak(forStmt);
+        boolean hasNonConstantTrueCondition = forStmt.getCompare().isPresent()
+                && !isConstantTrue(forStmt.getCompare().get());
+        return hasNonConstantTrueCondition || containsCorrespondingBreak(forStmt);
+    }
+
+    /**
+     * Only boolean literals (optionally parenthesized) are recognized as constant expressions. Every other expression,
+     * including ones that are constant according to JLS 15.29 such as {@code 1 < 2} or a reference to a constant
+     * variable, is treated as not constant.
+     */
+    private static boolean isConstantTrue(Expression expression) {
+        while (expression.isEnclosedExpr()) {
+            expression = expression.asEnclosedExpr().getInner();
+        }
+        return expression.isBooleanLiteralExpr()
+                && expression.asBooleanLiteralExpr().getValue();
+    }
+
+    /**
+     * Whether the do statement contains a continue statement that continues it: an unlabeled continue for which the
+     * do statement is the innermost enclosing loop, or a continue whose label is the label of the do statement.
+     */
+    private static boolean containsContinueOf(DoStmt doStmt) {
+        Optional<String> label = doStmt.getParentNode()
+                .filter(parent -> parent instanceof LabeledStmt)
+                .map(parent -> ((LabeledStmt) parent).getLabel().getIdentifier());
+
+        for (ContinueStmt continueStmt : doStmt.findAll(ContinueStmt.class)) {
+            if (continueStmt.getLabel().isPresent()) {
+                if (label.isPresent()
+                        && label.get().equals(continueStmt.getLabel().get().getIdentifier())) {
+                    return true;
+                }
+            } else if (innermostLoop(continueStmt) == doStmt) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static Node innermostLoop(Node node) {
+        Optional<Node> parent = node.getParentNode();
+        while (parent.isPresent()) {
+            Node current = parent.get();
+            if (current instanceof WhileStmt
+                    || current instanceof DoStmt
+                    || current instanceof ForStmt
+                    || current instanceof ForEachStmt) {
+                return current;
+            }
+            parent = current.getParentNode();
+        }
+        return null;
     }
 
     /**
@@ -309,19 +369,6 @@ public class NormalCompletionVisitor extends GenericVisitorWithDefaults<Boolean,
      *   expression).
      * - One of the switch rules introduces a switch rule block that can complete normally.
      */
-    /**
-     * A loop whose condition is a constant expression with value true completes normally only by means of a break.
-     * Only the literal is recognized: the constant variables are not evaluated.
-     */
-    private static boolean isTrue(Expression condition) {
-        Expression expression = condition;
-        while (expression.isEnclosedExpr()) {
-            expression = expression.asEnclosedExpr().getInner();
-        }
-        return expression.isBooleanLiteralExpr()
-                && expression.asBooleanLiteralExpr().getValue();
-    }
-
     private boolean switchRuleCompletesNormally(SwitchEntry switchEntry, Void unused) {
         if (switchEntry.getType().equals(SwitchEntry.Type.EXPRESSION)) {
             return true;
@@ -351,6 +398,12 @@ public class NormalCompletionVisitor extends GenericVisitorWithDefaults<Boolean,
                 }
 
                 Node parentNode = maybeParentNode.get();
+
+                // A break cannot leave a lambda body or a method, constructor or initializer of a local or anonymous
+                // class, so it cannot correspond to a statement outside of it.
+                if (parentNode instanceof LambdaExpr || parentNode instanceof BodyDeclaration) {
+                    break;
+                }
 
                 if (parentNode instanceof SwitchStmt
                         || parentNode instanceof WhileStmt

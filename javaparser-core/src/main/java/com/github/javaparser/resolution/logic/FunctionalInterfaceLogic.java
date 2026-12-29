@@ -104,33 +104,18 @@ public final class FunctionalInterfaceLogic {
     }
 
     /**
-     * The functional method can be inherited: BinaryOperator&lt;T&gt; has the one of BiFunction&lt;T, T, T&gt;. The type
-     * variables in its signature are the ones of the interface that declares it.
-     *
-     * @return the given functional interface, or the one of its ancestors that declares the method
-     */
-    public static ResolvedReferenceType getDeclaringType(
-            ResolvedReferenceType functionalInterface, MethodUsage functionalMethod) {
-        String declaringType = functionalMethod.declaringType().getQualifiedName();
-        if (functionalInterface.getQualifiedName().equals(declaringType)) {
-            return functionalInterface;
-        }
-        return functionalInterface.getAllAncestors().stream()
-                .filter(ancestor -> ancestor.getQualifiedName().equals(declaringType))
-                .findFirst()
-                .orElse(functionalInterface);
-    }
-
-    /**
      * Get the functional method defined by the type, if any, with the types that it has for the type arguments of the
      * type: the one of {@code Function<String, Integer>} takes a String and returns an Integer.
      */
     public static Optional<MethodUsage> getParametrizedFunctionalMethod(ResolvedType type) {
         return getFunctionalMethod(type).map(method -> {
-            ResolvedReferenceType methodType = getDeclaringType(type.asReferenceType(), method);
-            return methodType.isRawType()
+            // An inherited method is already seen from the interface: BinaryOperator<T> takes two T, not the T and U of
+            // BiFunction, which declares it
+            ResolvedReferenceType functionalInterface = type.asReferenceType();
+            return functionalInterface.isRawType()
                     ? method
-                    : method.replaceTypeParameters(TypeParameterSubstitution.of(methodType.getTypeParametersMap()));
+                    : method.replaceTypeParameters(
+                            TypeParameterSubstitution.of(functionalInterface.getTypeParametersMap()));
         });
     }
 

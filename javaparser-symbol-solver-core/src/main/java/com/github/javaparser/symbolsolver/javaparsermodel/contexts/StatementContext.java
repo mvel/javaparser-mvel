@@ -34,6 +34,7 @@ import com.github.javaparser.ast.stmt.ExpressionStmt;
 import com.github.javaparser.ast.stmt.ForStmt;
 import com.github.javaparser.ast.stmt.IfStmt;
 import com.github.javaparser.ast.stmt.LocalClassDeclarationStmt;
+import com.github.javaparser.ast.stmt.LocalEnumDeclarationStmt;
 import com.github.javaparser.ast.stmt.LocalRecordDeclarationStmt;
 import com.github.javaparser.ast.stmt.Statement;
 import com.github.javaparser.ast.stmt.WhileStmt;
@@ -76,6 +77,8 @@ public class StatementContext<N extends Statement> extends AbstractJavaParserCon
             TypeDeclaration<?> localType = null;
             if (statement instanceof LocalClassDeclarationStmt) {
                 localType = ((LocalClassDeclarationStmt) statement).getClassDeclaration();
+            } else if (statement instanceof LocalEnumDeclarationStmt) {
+                localType = ((LocalEnumDeclarationStmt) statement).getEnumDeclaration();
             } else if (statement instanceof LocalRecordDeclarationStmt) {
                 localType = ((LocalRecordDeclarationStmt) statement).getRecordDeclaration();
             }

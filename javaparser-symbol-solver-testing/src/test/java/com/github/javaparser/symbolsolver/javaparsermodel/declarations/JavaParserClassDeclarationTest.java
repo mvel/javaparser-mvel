@@ -1105,12 +1105,12 @@ class JavaParserClassDeclarationTest extends AbstractResolutionTest {
                 "java.lang.Object.wait(long)",
                 "java.lang.Object.wait(long, int)"));
 
-        // Temporary workaround to allow tests to pass on JDK14+
-        if (TestJdk.getCurrentHostJdk().getMajorVersion() >= 14) {
+        // Object.registerNatives() is absent on JREs that dropped it
+        if (!hasRegisterNatives()) {
             expected.remove("java.lang.Object.registerNatives()");
         }
-        // JDK 19+ added Object.wait0(long)
-        if (TestJdk.getCurrentHostJdk().getMajorVersion() >= 19) {
+        // Object.wait0(long) is present on JREs that split wait(long)
+        if (hasWait0()) {
             expected.add("java.lang.Object.wait0(long)");
         }
         assertEquals(expected.size(), signatures.size());

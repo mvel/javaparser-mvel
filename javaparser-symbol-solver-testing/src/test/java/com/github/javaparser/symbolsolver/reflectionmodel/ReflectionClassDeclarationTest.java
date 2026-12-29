@@ -312,15 +312,14 @@ class ReflectionClassDeclarationTest extends AbstractSymbolResolutionTest {
         TypeSolver typeResolver = new ReflectionTypeSolver();
         ResolvedClassDeclaration arraylist = new ReflectionClassDeclaration(ArrayList.class, typeResolver);
         // Serializable, Cloneable, Iterable<E>, Collection<E>, List<E>, RandomAccess
-        // JDK 21+ adds SequencedCollection
-        Set<String> expected = new HashSet<>(Set.of(
+        Set<String> expected = new HashSet<>(Arrays.asList(
                 Serializable.class.getCanonicalName(),
                 Cloneable.class.getCanonicalName(),
                 List.class.getCanonicalName(),
                 RandomAccess.class.getCanonicalName(),
                 Collection.class.getCanonicalName(),
                 Iterable.class.getCanonicalName()));
-        if (Runtime.version().feature() >= 21) {
+        if (hasSequencedCollection()) {
             expected.add("java.util.SequencedCollection");
         }
         assertEquals(
@@ -434,9 +433,8 @@ class ReflectionClassDeclarationTest extends AbstractSymbolResolutionTest {
         ResolvedClassDeclaration arraylist = new ReflectionClassDeclaration(ArrayList.class, typeResolver);
         Map<String, ResolvedReferenceType> ancestors = new HashMap<>();
         arraylist.getAllAncestors().forEach(a -> ancestors.put(a.getQualifiedName(), a));
-        // JDK 21+ adds SequencedCollection to the collections hierarchy
-        int expectedAncestors = Runtime.version().feature() >= 21 ? 10 : 9;
-        assertEquals(expectedAncestors, ancestors.size());
+        // SequencedCollection sits between List and Collection when the JRE exposes it
+        assertEquals(hasSequencedCollection() ? 10 : 9, ancestors.size());
 
         ResolvedTypeVariable typeVariable =
                 new ResolvedTypeVariable(arraylist.getTypeParameters().get(0));

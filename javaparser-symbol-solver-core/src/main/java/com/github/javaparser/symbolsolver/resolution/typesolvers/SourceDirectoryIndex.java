@@ -32,6 +32,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
@@ -62,7 +63,8 @@ final class SourceDirectoryIndex {
         }
         try (DirectoryStream<Path> files = Files.newDirectoryStream(directory)) {
             for (Path file : files) {
-                if (file.getFileName().toString().toLowerCase().endsWith(".java") && Files.isRegularFile(file)) {
+                if (file.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".java")
+                        && Files.isRegularFile(file)) {
                     String text = new String(Files.readAllBytes(file), encoding);
                     if (text.contains("\\u")) {
                         filesWithEscapes.add(file);

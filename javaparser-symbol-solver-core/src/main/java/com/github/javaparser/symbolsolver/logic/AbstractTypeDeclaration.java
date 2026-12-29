@@ -26,7 +26,6 @@ import com.github.javaparser.resolution.declarations.ResolvedMethodDeclaration;
 import com.github.javaparser.resolution.declarations.ResolvedReferenceTypeDeclaration;
 import com.github.javaparser.resolution.logic.FunctionalInterfaceLogic;
 import com.github.javaparser.resolution.types.ResolvedReferenceType;
-import com.github.javaparser.resolution.types.parametrization.TypeParameterSubstitution;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.Set;
@@ -61,16 +60,14 @@ public abstract class AbstractTypeDeclaration implements ResolvedReferenceTypeDe
         }
 
         for (ResolvedReferenceType ancestor : getAllAncestors()) {
-            TypeParameterSubstitution typeArguments = TypeParameterSubstitution.of(ancestor.getTypeParametersMap());
-            for (MethodUsage mu : ancestor.getDeclaredMethods()) {
-                // replace type parameters to be able to filter away overridden generified methods
-                MethodUsage methodUsage = mu.replaceTypeParameters(typeArguments);
+            // they have the type arguments of the ancestor, which allows to filter away overridden generified methods
+            for (MethodUsage methodUsage : ancestor.getDeclaredMethods()) {
                 String signature = methodUsage.getSignature();
                 String returnType = methodUsage.getDeclaration().getReturnType().describe();
                 String enhancedSignature = returnType + " " + signature;
                 if (!methodsSignatures.contains(enhancedSignature)) {
                     methodsSignatures.add(enhancedSignature);
-                    methods.add(mu);
+                    methods.add(methodUsage);
                 }
             }
         }

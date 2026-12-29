@@ -247,7 +247,7 @@ class GenericMethodsTest {
                 .get(0)
                 .calculateResolvedType()
                 .describe();
-        assertEquals("? super java.lang.Object", type);
+        assertEquals("java.lang.Object", type);
     }
 
     @Test

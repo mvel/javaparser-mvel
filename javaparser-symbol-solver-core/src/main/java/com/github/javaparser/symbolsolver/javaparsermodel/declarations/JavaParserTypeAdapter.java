@@ -28,18 +28,23 @@ import com.github.javaparser.ast.body.*;
 import com.github.javaparser.ast.nodeTypes.NodeWithAnnotations;
 import com.github.javaparser.ast.nodeTypes.NodeWithMembers;
 import com.github.javaparser.ast.nodeTypes.NodeWithSimpleName;
+import com.github.javaparser.ast.nodeTypes.NodeWithStatements;
 import com.github.javaparser.ast.nodeTypes.NodeWithTypeParameters;
+import com.github.javaparser.ast.stmt.Statement;
+import com.github.javaparser.ast.type.ClassOrInterfaceType;
 import com.github.javaparser.ast.type.TypeParameter;
+import com.github.javaparser.resolution.Context;
 import com.github.javaparser.resolution.TypeSolver;
 import com.github.javaparser.resolution.UnsolvedSymbolException;
 import com.github.javaparser.resolution.declarations.*;
 import com.github.javaparser.resolution.model.SymbolReference;
+import com.github.javaparser.resolution.model.typesystem.LazyType;
 import com.github.javaparser.resolution.model.typesystem.ReferenceTypeImpl;
 import com.github.javaparser.resolution.types.ResolvedReferenceType;
 import com.github.javaparser.resolution.types.ResolvedType;
 import com.github.javaparser.symbolsolver.JavaSymbolSolver;
 import com.github.javaparser.symbolsolver.javaparsermodel.JavaParserFacade;
-import com.github.javaparser.symbolsolver.resolution.SymbolSolver;
+import com.github.javaparser.symbolsolver.javaparsermodel.JavaParserFactory;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -143,35 +148,144 @@ public class JavaParserTypeAdapter<
                     throw new UnsupportedOperationException();
                 }
                 if (name.startsWith(prefix) && name.length() > prefix.length()) {
-                    if (internalType instanceof ClassOrInterfaceDeclaration) {
-                        if (((ClassOrInterfaceDeclaration) internalType).isInterface()) {
-                            return new JavaParserInterfaceDeclaration(
-                                            (com.github.javaparser.ast.body.ClassOrInterfaceDeclaration) internalType,
-                                            typeSolver)
-                                    .solveType(name.substring(prefix.length()));
-                        }
-                        return new JavaParserClassDeclaration(
-                                        (com.github.javaparser.ast.body.ClassOrInterfaceDeclaration) internalType,
-                                        typeSolver)
-                                .solveType(name.substring(prefix.length()));
-                    }
-                    if (internalType instanceof EnumDeclaration) {
-                        return new SymbolSolver(typeSolver)
-                                .solveTypeInType(
-                                        new JavaParserEnumDeclaration(
-                                                (com.github.javaparser.ast.body.EnumDeclaration) internalType,
-                                                typeSolver),
-                                        name.substring(prefix.length()));
-                    }
-                    if (internalType instanceof AnnotationDeclaration) {
-                        return SymbolReference.solved(new JavaParserAnnotationDeclaration(
-                                (com.github.javaparser.ast.body.AnnotationDeclaration) internalType, typeSolver));
-                    }
-                    throw new UnsupportedOperationException();
+                    // The rest of the name denotes a member type of the member type, whatever its kind (JLS 6.5.5.2,
+                    // issue #5272), declared or inherited (JLS 8.5, JLS 9.5, issue #5273): resolve it in the context
+                    // of the member type
+                    return JavaParserFactory.getContext(internalType, typeSolver)
+                            .solveType(name.substring(prefix.length()));
                 }
             }
         }
         return SymbolReference.unsolved();
+    }
+
+    /**
+     * Resolves a type name from the body of the wrapped declaration: the declaration itself, its type parameters
+     * and member types, a member type qualified by the name of the declaration, then the types in scope in the
+     * context containing the declaration.
+     *
+     * @param declaration the declaration of the wrapped node
+     */
+    SymbolReference<ResolvedTypeDeclaration> solveType(String name, ResolvedTypeDeclaration declaration) {
+        if (wrappedNode.getName().getId().equals(name)) {
+            return SymbolReference.solved(declaration);
+        }
+        SymbolReference<ResolvedTypeDeclaration> ref = solveType(name);
+        if (ref.isSolved()) {
+            return ref;
+        }
+
+        String prefix = wrappedNode.getName().asString() + ".";
+        if (name.startsWith(prefix) && name.length() > prefix.length()) {
+            return solveType(name.substring(prefix.length()), declaration);
+        }
+
+        return enclosingContext().solveType(name);
+    }
+
+    /**
+     * Resolves the types of a supertype clause of the wrapped declaration, see
+     * {@link #toReferenceType(ClassOrInterfaceType)}.
+     *
+     * @param acceptIncompleteList whether a type that cannot be resolved is left out instead of failing
+     * @throws UnsolvedSymbolException if a type cannot be resolved and an incomplete list is not accepted
+     */
+    List<ResolvedReferenceType> toReferenceTypes(NodeList<ClassOrInterfaceType> clause, boolean acceptIncompleteList) {
+        List<ResolvedReferenceType> types = new ArrayList<>();
+        for (ClassOrInterfaceType type : clause) {
+            try {
+                ResolvedReferenceType resolved = toReferenceType(type);
+                if (canBeAncestor(resolved)) {
+                    types.add(resolved);
+                }
+            } catch (UnsolvedSymbolException e) {
+                if (!acceptIncompleteList) {
+                    throw e;
+                }
+            }
+        }
+        return types;
+    }
+
+    /**
+     * A local type can extend one that is declared before it in the same block: not itself nor one declared after it,
+     * which the context of the block finds too. Looking for the ancestors of such a type would never end.
+     */
+    boolean canBeAncestor(ResolvedReferenceType type) {
+        return !type.getTypeDeclaration()
+                .flatMap(ResolvedReferenceTypeDeclaration::toAst)
+                .filter(node -> isDeclaredFrom(wrappedNode, node))
+                .isPresent();
+    }
+
+    /** Whether a type is this one, or a local one that comes after it in the same block. */
+    private static boolean isDeclaredFrom(Node type, Node other) {
+        if (type == other) {
+            return true;
+        }
+        Node statement = type.getParentNode().orElse(null);
+        Node otherStatement = other.getParentNode().orElse(null);
+        if (!(statement instanceof Statement) || !(otherStatement instanceof Statement)) {
+            return false;
+        }
+        Node block = statement.getParentNode().orElse(null);
+        if (!(block instanceof NodeWithStatements)
+                || block != otherStatement.getParentNode().orElse(null)) {
+            return false;
+        }
+        for (Statement s : ((NodeWithStatements<?>) block).getStatements()) {
+            if (s == statement || s == otherStatement) {
+                return s == statement;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Resolves a type of a supertype clause (extends, implements) of the wrapped declaration.
+     *
+     * @throws UnsolvedSymbolException if the type cannot be resolved
+     */
+    ResolvedReferenceType toReferenceType(ClassOrInterfaceType classOrInterfaceType) {
+        String typeName = classOrInterfaceType.getName().getId();
+        if (classOrInterfaceType.getScope().isPresent()) {
+            // The name of the scope, without the comments of the source, which are not part of the name (JLS 3.2,
+            // issue #5268)
+            typeName = classOrInterfaceType.getScope().get().asString() + "." + typeName;
+        }
+
+        // The supertypes are not in the scope of the member types of the declaration (JLS 6.3): resolve them from
+        // the context containing the declaration (issue #5254). A qualified name is resolved there too, not by the
+        // type solver first: a type in scope is chosen in preference to a package of the same name (JLS 6.4.2), the
+        // context falling back on the type solver otherwise (issue #5264).
+        // TODO: solveType with type arguments
+        SymbolReference<ResolvedTypeDeclaration> ref = enclosingContext().solveType(typeName);
+
+        // A qualified name is never retried with its leading segments dropped: "a.b.C" and "b.C" may
+        // denote different types, the declared type itself included (issue #4190).
+        if (!ref.isSolved()) {
+            throw new UnsolvedSymbolException(classOrInterfaceType.getName().getId());
+        }
+
+        if (!classOrInterfaceType.getTypeArguments().isPresent()) {
+            return new ReferenceTypeImpl(ref.getCorrespondingDeclaration().asReferenceType());
+        }
+
+        List<ResolvedType> typeArguments = classOrInterfaceType.getTypeArguments().get().stream()
+                .map(ta -> new LazyType(v -> JavaParserFacade.get(typeSolver).convert(ta, ta)))
+                .collect(Collectors.toList());
+
+        return new ReferenceTypeImpl(ref.getCorrespondingDeclaration().asReferenceType(), typeArguments);
+    }
+
+    /**
+     * The context containing the wrapped declaration, which resolves its supertypes (JLS 6.3) and the type names its
+     * body does not declare.
+     */
+    private Context enclosingContext() {
+        return JavaParserFactory.getContext(wrappedNode, typeSolver)
+                .getParent()
+                .orElseThrow(() -> new RuntimeException("Parent context unexpectedly empty."));
     }
 
     public Optional<ResolvedReferenceTypeDeclaration> containerType() {
@@ -201,10 +315,8 @@ public class JavaParserTypeAdapter<
      */
     public Set<ResolvedAnnotationDeclaration> getDeclaredAnnotations() {
         return wrappedNode.getAnnotations().stream()
-                .map(annotation -> JavaParserFacade.get(typeSolver)
-                        .solve(annotation)
-                        .getDeclaration()
-                        .orElseThrow(() -> new UnsolvedSymbolException(annotation.getNameAsString())))
+                .map(annotation -> new JavaSymbolSolver(typeSolver)
+                        .resolveDeclaration(annotation, ResolvedAnnotationDeclaration.class))
                 .collect(Collectors.toSet());
     }
 

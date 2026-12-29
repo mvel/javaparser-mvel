@@ -1,15 +1,16 @@
-<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
-    <parent>
-        <artifactId>javaparser-parent</artifactId>
-        <groupId>org.mvel.javaparser</groupId>
-        <version>3.28.2-mvel3-1-SNAPSHOT</version>
-    </parent>
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>org.mvel.javaparser</groupId>
+        <artifactId>javaparser-parent</artifactId>
+        <version>3.29.0-mvel3-1-SNAPSHOT</version>
+    </parent>
 
     <artifactId>javaparser-core-testing</artifactId>
-	<name>${project.groupId}:${project.artifactId}</name>
-	<url>https://github.com/javaparser</url>
+    <name>${project.groupId}:${project.artifactId}</name>
     <description>The test suite for javaparser-core</description>
+    <url>https://github.com/javaparser</url>
 
     <licenses>
         <license>
@@ -24,23 +25,6 @@
             <comments>A business-friendly OSS license</comments>
         </license>
     </licenses>
-    <build>
-        <plugins>
-            <plugin>
-                <groupId>org.jacoco</groupId>
-                <artifactId>jacoco-maven-plugin</artifactId>
-            </plugin>
-            <plugin>
-                <groupId>org.apache.maven.plugins</groupId>
-                <artifactId>maven-surefire-plugin</artifactId>
-                <configuration>
-                    <reportFormat>plain</reportFormat>
-                    <failIfNoTests>true</failIfNoTests>
-                    <argLine>@{jacoco.javaagent}</argLine>
-                </configuration>
-            </plugin>
-        </plugins>
-    </build>
     <dependencies>
         <dependency>
             <groupId>org.mvel.javaparser</groupId>
@@ -69,15 +53,27 @@
             <scope>test</scope>
         </dependency>
         <dependency>
-            <groupId>com.squareup.okhttp3</groupId>
-            <artifactId>okhttp</artifactId>
-            <version>4.12.0</version>
-            <scope>test</scope>
-        </dependency>
-        <dependency>
             <groupId>org.mockito</groupId>
             <artifactId>mockito-inline</artifactId>
         </dependency>
     </dependencies>
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.jacoco</groupId>
+                <artifactId>jacoco-maven-plugin</artifactId>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <reportFormat>plain</reportFormat>
+                    <failIfNoTests>true</failIfNoTests>
+                    <!-- Note that <argLine> overwrites, not appends, hence need for `${argLine}` -->
+                    <argLine>${argLine} @{jacoco.javaagent}</argLine>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
 
 </project>

@@ -23,16 +23,27 @@ package com.github.javaparser.symbolsolver.resolution;
 
 import static com.github.javaparser.symbolsolver.resolution.Probes.*;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.github.javaparser.ast.CompilationUnit;
+import com.github.javaparser.ast.expr.Expression;
 import com.github.javaparser.ast.expr.NameExpr;
 import com.github.javaparser.ast.stmt.BlockStmt;
 import com.github.javaparser.resolution.UnsolvedSymbolException;
+import com.github.javaparser.resolution.declarations.ResolvedDeclaration;
+import com.github.javaparser.resolution.declarations.ResolvedValueDeclaration;
 import org.junit.jupiter.api.Test;
 
 /** Which declaration a simple name refers to, JLS 6.3 and 6.4. */
 class NameScopingTest {
+
+    private static String typeOfTheDeclaration(Expression name) {
+        ResolvedDeclaration declaration = name.asNameExpr().resolve();
+        return assertInstanceOf(ResolvedValueDeclaration.class, declaration)
+                .getType()
+                .describe();
+    }
 
     @Test
     void identicalStatementsAreNotConfused() {
@@ -43,24 +54,8 @@ class NameScopingTest {
     @Test
     void identicalStatementsAreNotConfusedWhenResolvingTheDeclaration() {
         CompilationUnit cu = parse("class A { int x; void m() { probe(x); String x = null; probe(x); } }");
-        assertEquals(
-                "int",
-                probes(cu)
-                        .get(0)
-                        .getArgument(0)
-                        .asNameExpr()
-                        .resolve()
-                        .getType()
-                        .describe());
-        assertEquals(
-                "java.lang.String",
-                probes(cu)
-                        .get(1)
-                        .getArgument(0)
-                        .asNameExpr()
-                        .resolve()
-                        .getType()
-                        .describe());
+        assertEquals("int", typeOfTheDeclaration(probes(cu).get(0).getArgument(0)));
+        assertEquals("java.lang.String", typeOfTheDeclaration(probes(cu).get(1).getArgument(0)));
     }
 
     @Test
@@ -189,15 +184,7 @@ class NameScopingTest {
         BlockStmt body = cu.findFirst(BlockStmt.class).get();
         body.addStatement("String x = null;");
         body.addStatement("probe(x);");
-        assertEquals(
-                "java.lang.String",
-                probes(cu)
-                        .get(1)
-                        .getArgument(0)
-                        .asNameExpr()
-                        .resolve()
-                        .getType()
-                        .describe());
+        assertEquals("java.lang.String", typeOfTheDeclaration(probes(cu).get(1).getArgument(0)));
         assertEquals("x", ((NameExpr) probes(cu).get(1).getArgument(0)).getNameAsString());
     }
 }

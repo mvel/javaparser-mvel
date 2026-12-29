@@ -36,6 +36,7 @@ import com.github.javaparser.ast.stmt.IfStmt;
 import com.github.javaparser.ast.stmt.Statement;
 import com.github.javaparser.ast.visitor.GenericVisitor;
 import com.github.javaparser.ast.visitor.VoidVisitor;
+import com.github.javaparser.resolution.UnsolvedSymbolException;
 import com.github.javaparser.resolution.types.ResolvedPrimitiveType;
 import com.github.javaparser.symbolsolver.JavaSymbolSolver;
 import com.github.javaparser.symbolsolver.javaparsermodel.JavaParserFacade;
@@ -229,9 +230,9 @@ class ResolvedTypesCacheTest {
     }
 
     @Test
-    void theOutcomeOfARestrictedSearchIsNotReused(@TempDir Path dir) throws IOException {
+    void circularStaticImportsGiveOnlyTheMembersOfTheImportedTypes(@TempDir Path dir) throws IOException {
         Path sources = Files.createDirectory(dir.resolve("p"));
-        // F2 is searched while F1.M is being visited: the variable is not found through it that time, but it can be
+        // javac: cannot find symbol, because what F1 imports is not a member of F1.M
         Files.write(sources.resolve("K.java"), "package p; class K { static int y; }".getBytes());
         Files.write(
                 sources.resolve("F1.java"),
@@ -242,9 +243,15 @@ class ResolvedTypesCacheTest {
         CombinedTypeSolver solver = new CombinedTypeSolver(new ReflectionTypeSolver(), new JavaParserTypeSolver(dir));
         JavaParserFacade facade = JavaParserFacade.get(solver);
         CompilationUnit cu = parse("package p; import static p.F1.M.*; class G { Object o = y; }");
-        assertEquals("int", facade.getType(cu.findFirst(NameExpr.class).get()).describe());
+        NameExpr inG = cu.findFirst(NameExpr.class).get();
+        assertThrows(UnsolvedSymbolException.class, () -> facade.getType(inG));
         Node f2 = solver.solveType("p.F2").toAst().get();
-        assertEquals("int", facade.getType(f2.findFirst(NameExpr.class).get()).describe());
+        NameExpr inF2 = f2.findFirst(NameExpr.class).get();
+        assertThrows(UnsolvedSymbolException.class, () -> facade.getType(inF2));
+        CompilationUnit imported =
+                parse("package p; import static p.F1.M.*; import static p.K.*; class H { Object o = y; }");
+        assertEquals(
+                "int", facade.getType(imported.findFirst(NameExpr.class).get()).describe());
     }
 
     @Test

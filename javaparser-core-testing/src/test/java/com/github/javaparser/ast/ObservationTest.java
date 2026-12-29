@@ -20,25 +20,29 @@
 
 package com.github.javaparser.ast;
 
-import static com.github.javaparser.StaticJavaParser.parse;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.github.javaparser.JavaParserAdapter;
+import com.github.javaparser.StaticJavaParser;
 import com.github.javaparser.ast.observer.AstObserver;
 import com.github.javaparser.ast.observer.AstObserverAdapter;
 import com.github.javaparser.ast.observer.ObservableProperty;
 import com.github.javaparser.ast.type.PrimitiveType;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import org.junit.jupiter.api.Test;
 
 public class ObservationTest {
 
+    private final JavaParserAdapter parser = StaticJavaParser.newParserAdapter();
+
     @Test
     void registerSubTree() {
         String code = "class A { int f; void foo(int p) { return 'z'; }}";
-        CompilationUnit cu = parse(code);
+        CompilationUnit cu = parser.parse(code);
         List<String> changes = new ArrayList<>();
         AstObserver observer = new AstObserverAdapter() {
             @Override
@@ -46,7 +50,10 @@ public class ObservationTest {
                     Node observedNode, ObservableProperty property, Object oldValue, Object newValue) {
                 changes.add(String.format(
                         "%s.%s changed from %s to %s",
-                        observedNode.getClass().getSimpleName(), property.name().toLowerCase(), oldValue, newValue));
+                        observedNode.getClass().getSimpleName(),
+                        property.name().toLowerCase(Locale.ROOT),
+                        oldValue,
+                        newValue));
             }
         };
         cu.registerForSubtree(observer);
@@ -86,7 +93,7 @@ public class ObservationTest {
     @Test
     void registerWithJustNodeMode() {
         String code = "class A { int f; void foo(int p) { return 'z'; }}";
-        CompilationUnit cu = parse(code);
+        CompilationUnit cu = parser.parse(code);
         List<String> changes = new ArrayList<>();
         AstObserver observer = new AstObserverAdapter() {
             @Override
@@ -94,7 +101,10 @@ public class ObservationTest {
                     Node observedNode, ObservableProperty property, Object oldValue, Object newValue) {
                 changes.add(String.format(
                         "%s.%s changed from %s to %s",
-                        observedNode.getClass().getSimpleName(), property.name().toLowerCase(), oldValue, newValue));
+                        observedNode.getClass().getSimpleName(),
+                        property.name().toLowerCase(Locale.ROOT),
+                        oldValue,
+                        newValue));
             }
         };
         cu.getClassByName("A").get().register(observer, Node.ObserverRegistrationMode.JUST_THIS_NODE);
@@ -133,7 +143,7 @@ public class ObservationTest {
     @Test
     void registerWithNodeAndExistingDescendantsMode() {
         String code = "class A { int f; void foo(int p) { return 'z'; }}";
-        CompilationUnit cu = parse(code);
+        CompilationUnit cu = parser.parse(code);
         List<String> changes = new ArrayList<>();
         AstObserver observer = new AstObserverAdapter() {
             @Override
@@ -141,7 +151,10 @@ public class ObservationTest {
                     Node observedNode, ObservableProperty property, Object oldValue, Object newValue) {
                 changes.add(String.format(
                         "%s.%s changed from %s to %s",
-                        observedNode.getClass().getSimpleName(), property.name().toLowerCase(), oldValue, newValue));
+                        observedNode.getClass().getSimpleName(),
+                        property.name().toLowerCase(Locale.ROOT),
+                        oldValue,
+                        newValue));
             }
         };
         cu.getClassByName("A")
@@ -196,7 +209,7 @@ public class ObservationTest {
     @Test
     void registerWithSelfPropagatingMode() {
         String code = "class A { int f; void foo(int p) { return 'z'; }}";
-        CompilationUnit cu = parse(code);
+        CompilationUnit cu = parser.parse(code);
         List<String> changes = new ArrayList<>();
         AstObserver observer = new AstObserverAdapter() {
             @Override
@@ -204,7 +217,10 @@ public class ObservationTest {
                     Node observedNode, ObservableProperty property, Object oldValue, Object newValue) {
                 changes.add(String.format(
                         "%s.%s changed from %s to %s",
-                        observedNode.getClass().getSimpleName(), property.name().toLowerCase(), oldValue, newValue));
+                        observedNode.getClass().getSimpleName(),
+                        property.name().toLowerCase(Locale.ROOT),
+                        oldValue,
+                        newValue));
             }
         };
         cu.getClassByName("A").get().register(observer, Node.ObserverRegistrationMode.SELF_PROPAGATING);
@@ -258,7 +274,7 @@ public class ObservationTest {
     @Test
     void deleteAParameterTriggerNotifications() {
         String code = "class A { void foo(int p) { }}";
-        CompilationUnit cu = parse(code);
+        CompilationUnit cu = parser.parse(code);
         List<String> changes = new ArrayList<>();
         AstObserver observer = new AstObserverAdapter() {
 
@@ -281,7 +297,7 @@ public class ObservationTest {
     @Test
     void deleteClassNameDoesNotTriggerNotifications() {
         String code = "class A { void foo(int p) { }}";
-        CompilationUnit cu = parse(code);
+        CompilationUnit cu = parser.parse(code);
         List<String> changes = new ArrayList<>();
         AstObserver observer = new AstObserverAdapter() {
 
@@ -300,7 +316,7 @@ public class ObservationTest {
     @Test
     void deleteMethodBodyDoesTriggerNotifications() {
         String code = "class A { void foo(int p) { }}";
-        CompilationUnit cu = parse(code);
+        CompilationUnit cu = parser.parse(code);
         List<String> changes = new ArrayList<>();
         AstObserver observer = new AstObserverAdapter() {
 

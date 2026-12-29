@@ -30,6 +30,7 @@ import com.github.javaparser.symbolsolver.cache.GuavaCache;
 import com.github.javaparser.symbolsolver.javaparsermodel.JavaParserFacade;
 import com.google.common.cache.CacheBuilder;
 import java.util.*;
+import java.util.function.Function;
 import java.util.function.Predicate;
 
 /**
@@ -172,30 +173,7 @@ public class CombinedTypeSolver implements TypeSolver {
 
     @Override
     public SymbolReference<ResolvedReferenceTypeDeclaration> tryToSolveType(String name) {
-        Optional<SymbolReference<ResolvedReferenceTypeDeclaration>> cachedSymbol = typeCache.get(name);
-        if (cachedSymbol.isPresent()) {
-            return cachedSymbol.get();
-        }
-
-        // If the symbol is not cached
-        for (TypeSolver ts : elements) {
-            try {
-                SymbolReference<ResolvedReferenceTypeDeclaration> res = ts.tryToSolveType(name);
-                if (res.isSolved()) {
-                    typeCache.put(name, res);
-                    return res;
-                }
-            } catch (Exception e) {
-                if (!exceptionHandler.test(e)) { // we shouldn't ignore this exception
-                    throw e;
-                }
-            }
-        }
-
-        // When unable to solve, cache the value with unsolved symbol
-        SymbolReference<ResolvedReferenceTypeDeclaration> unsolvedSymbol = SymbolReference.unsolved();
-        typeCache.put(name, unsolvedSymbol);
-        return unsolvedSymbol;
+        return solveWithCache(name, ts -> ts.tryToSolveType(name));
     }
 
     /**
@@ -208,8 +186,16 @@ public class CombinedTypeSolver implements TypeSolver {
     @Override
     public SymbolReference<ResolvedReferenceTypeDeclaration> tryToSolveTypeInModule(
             String moduleQualifiedName, String simpleTypeName) {
-        String cacheName = createModuleTypeName(moduleQualifiedName, simpleTypeName);
+        return solveWithCache(
+                createModuleTypeName(moduleQualifiedName, simpleTypeName),
+                ts -> ts.tryToSolveTypeInModule(moduleQualifiedName, simpleTypeName));
+    }
 
+    /**
+     * Applies the shared cache, solver ordering, and exception policy to a lookup operation.
+     */
+    private SymbolReference<ResolvedReferenceTypeDeclaration> solveWithCache(
+            String cacheName, Function<TypeSolver, SymbolReference<ResolvedReferenceTypeDeclaration>> lookup) {
         Optional<SymbolReference<ResolvedReferenceTypeDeclaration>> cachedType = typeCache.get(cacheName);
         if (cachedType.isPresent()) {
             return cachedType.get();
@@ -217,8 +203,7 @@ public class CombinedTypeSolver implements TypeSolver {
 
         for (TypeSolver ts : elements) {
             try {
-                SymbolReference<ResolvedReferenceTypeDeclaration> res =
-                        ts.tryToSolveTypeInModule(moduleQualifiedName, simpleTypeName);
+                SymbolReference<ResolvedReferenceTypeDeclaration> res = lookup.apply(ts);
                 if (res.isSolved()) {
                     typeCache.put(cacheName, res);
                     return res;

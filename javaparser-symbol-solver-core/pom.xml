@@ -1,17 +1,17 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
-  <parent>
-      <artifactId>javaparser-parent</artifactId>
-      <groupId>org.mvel.javaparser</groupId>
-      <version>3.28.2-mvel3-1-SNAPSHOT</version>
-  </parent>    
-  <modelVersion>4.0.0</modelVersion>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>org.mvel.javaparser</groupId>
+        <artifactId>javaparser-parent</artifactId>
+        <version>3.29.0-mvel3-1-SNAPSHOT</version>
+    </parent>
 
     <artifactId>javaparser-symbol-solver-core</artifactId>
     <packaging>jar</packaging>
-	<name>${project.groupId}:${project.artifactId}</name>
-	<url>https://github.com/javaparser</url>
+    <name>${project.groupId}:${project.artifactId}</name>
     <description>A Symbol Solver for Java, built on top of JavaParser (core)</description>
+    <url>https://github.com/javaparser</url>
 
     <licenses>
         <license>
@@ -29,6 +29,7 @@
 
     <properties>
         <java.version>17</java.version>
+        <jpms.moduleName>com.github.javaparser.symbolsolver.core</jpms.moduleName>
     </properties>
 
     <dependencies>
@@ -45,23 +46,25 @@
             <groupId>com.google.guava</groupId>
             <artifactId>guava</artifactId>
         </dependency>
-		<dependency>
-			<groupId>org.checkerframework</groupId>
-			<artifactId>checker-qual</artifactId>
-		</dependency>
+        <dependency>
+            <groupId>org.checkerframework</groupId>
+            <artifactId>checker-qual</artifactId>
+        </dependency>
     </dependencies>
 
     <build>
         <plugins>
-			<!-- Set JPMS module name -->
+            <plugin>
+                <groupId>biz.aQute.bnd</groupId>
+                <artifactId>bnd-maven-plugin</artifactId>
+            </plugin>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-jar-plugin</artifactId>
                 <configuration>
                     <archive>
-                        <manifestEntries>
-                            <Automatic-Module-Name>com.github.javaparser.symbolsolver.core</Automatic-Module-Name>
-                        </manifestEntries>
+                        <!-- Pick up the manifest produced by bnd-maven-plugin's bnd-process goal (MJAR-193). -->
+                        <manifestFile>${project.build.outputDirectory}/META-INF/MANIFEST.MF</manifestFile>
                     </archive>
                 </configuration>
             </plugin>
