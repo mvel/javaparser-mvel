@@ -43,6 +43,7 @@ import com.github.javaparser.resolution.types.ResolvedType;
 import com.github.javaparser.resolution.types.parametrization.TypeParameterSubstitution;
 import com.github.javaparser.symbolsolver.javaparsermodel.JavaParserFacade;
 import com.github.javaparser.symbolsolver.javaparsermodel.LambdaBodies;
+import com.github.javaparser.symbolsolver.javaparsermodel.PossibleValues;
 import com.github.javaparser.symbolsolver.javaparsermodel.ThrownExceptions;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -79,7 +80,7 @@ public final class FunctionArguments {
     }
 
     /**
-     * @param argument a lambda, a method reference, or a conditional expression with them
+     * @param argument a lambda, a method reference, or a conditional or switch expression with them
      * @param formalType the type of the parameter, with the inference variables
      * @param withLambdas false in the first step
      */
@@ -90,20 +91,15 @@ public final class FunctionArguments {
             boolean withCalls,
             boolean withLambdas,
             TypeSolver typeSolver) {
-        if (argument.isEnclosedExpr()) {
-            add(context, argument.asEnclosedExpr().getInner(), formalType, withCalls, withLambdas, typeSolver);
-        } else if (argument.isConditionalExpr()) {
-            add(context, argument.asConditionalExpr().getThenExpr(), formalType, withCalls, withLambdas, typeSolver);
-            add(context, argument.asConditionalExpr().getElseExpr(), formalType, withCalls, withLambdas, typeSolver);
-        } else {
-            FunctionalInterfaceLogic.getParametrizedFunctionalMethod(formalType).ifPresent(method -> {
-                if (argument.isLambdaExpr()) {
-                    addLambda(context, argument.asLambdaExpr(), method, withCalls, withLambdas, typeSolver);
-                } else if (argument.isMethodReferenceExpr()) {
-                    addReference(context, argument.asMethodReferenceExpr(), method, withLambdas, typeSolver);
+        FunctionalInterfaceLogic.getParametrizedFunctionalMethod(formalType).ifPresent(method -> {
+            for (Expression value : PossibleValues.of(argument)) {
+                if (value.isLambdaExpr()) {
+                    addLambda(context, value.asLambdaExpr(), method, withCalls, withLambdas, typeSolver);
+                } else if (value.isMethodReferenceExpr()) {
+                    addReference(context, value.asMethodReferenceExpr(), method, withLambdas, typeSolver);
                 }
-            });
-        }
+            }
+        });
     }
 
     /**
@@ -111,15 +107,13 @@ public final class FunctionArguments {
      */
     static void addDeclaredParameters(
             InferenceContext context, Expression argument, ResolvedType formalType, TypeSolver typeSolver) {
-        if (argument.isEnclosedExpr()) {
-            addDeclaredParameters(context, argument.asEnclosedExpr().getInner(), formalType, typeSolver);
-        } else if (argument.isLambdaExpr()) {
-            FunctionalInterfaceLogic.getParametrizedFunctionalMethod(formalType)
-                    .filter(method -> method.getNoParams()
-                            == argument.asLambdaExpr().getParameters().size())
-                    .ifPresent(method -> addDeclaredParameters(
-                            context, argument.asLambdaExpr(), method, JavaParserFacade.get(typeSolver)));
-        }
+        FunctionalInterfaceLogic.getParametrizedFunctionalMethod(formalType)
+                .ifPresent(method -> PossibleValues.of(argument).stream()
+                        .filter(Expression::isLambdaExpr)
+                        .map(Expression::asLambdaExpr)
+                        .filter(lambda -> lambda.getParameters().size() == method.getNoParams())
+                        .forEach(lambda ->
+                                addDeclaredParameters(context, lambda, method, JavaParserFacade.get(typeSolver))));
     }
 
     private static void addDeclaredParameters(
@@ -415,17 +409,10 @@ public final class FunctionArguments {
      */
     static boolean returns(
             Expression argument, Predicate<ResolvedType> property, boolean withLambdas, TypeSolver typeSolver) {
-        if (argument.isEnclosedExpr()) {
-            return returns(argument.asEnclosedExpr().getInner(), property, withLambdas, typeSolver);
-        }
-        if (argument.isConditionalExpr()) {
-            return returns(argument.asConditionalExpr().getThenExpr(), property, withLambdas, typeSolver)
-                    || returns(argument.asConditionalExpr().getElseExpr(), property, withLambdas, typeSolver);
-        }
-        if (!argument.isLambdaExpr() || !withLambdas && needsParameterTypes(argument)) {
-            return false;
-        }
-        return LambdaBodies.results(argument.asLambdaExpr()).stream()
+        return PossibleValues.of(argument).stream()
+                .filter(Expression::isLambdaExpr)
+                .filter(lambda -> withLambdas || !needsParameterTypes(lambda))
+                .flatMap(lambda -> LambdaBodies.results(lambda.asLambdaExpr()).stream())
                 .filter(result -> !MethodInference.hasFunction(result))
                 .anyMatch(result -> {
                     try {

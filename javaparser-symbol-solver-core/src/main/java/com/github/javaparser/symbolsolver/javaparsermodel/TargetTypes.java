@@ -29,18 +29,13 @@ import com.github.javaparser.ast.expr.ArrayCreationExpr;
 import com.github.javaparser.ast.expr.ArrayInitializerExpr;
 import com.github.javaparser.ast.expr.AssignExpr;
 import com.github.javaparser.ast.expr.CastExpr;
-import com.github.javaparser.ast.expr.ConditionalExpr;
-import com.github.javaparser.ast.expr.EnclosedExpr;
 import com.github.javaparser.ast.expr.Expression;
 import com.github.javaparser.ast.expr.LambdaExpr;
 import com.github.javaparser.ast.expr.MethodCallExpr;
 import com.github.javaparser.ast.expr.ObjectCreationExpr;
-import com.github.javaparser.ast.expr.SwitchExpr;
 import com.github.javaparser.ast.stmt.ExplicitConstructorInvocationStmt;
 import com.github.javaparser.ast.stmt.ExpressionStmt;
 import com.github.javaparser.ast.stmt.ReturnStmt;
-import com.github.javaparser.ast.stmt.SwitchEntry;
-import com.github.javaparser.ast.stmt.YieldStmt;
 import com.github.javaparser.resolution.MethodUsage;
 import com.github.javaparser.resolution.TypeSolver;
 import com.github.javaparser.resolution.declarations.ResolvedConstructorDeclaration;
@@ -75,14 +70,8 @@ public final class TargetTypes {
      *                    of a constructor with a diamond, the type does not consider the lambdas that need one then.
      */
     static Optional<ResolvedType> of(Expression expression, boolean withLambdas, TypeSolver typeSolver) {
-        Node child = expression;
+        Expression child = PossibleValues.outermost(expression);
         Node parent = child.getParentNode().orElse(null);
-        // The operands of a conditional have the target type of the conditional (JLS 15.25)
-        while (parent instanceof EnclosedExpr
-                || (parent instanceof ConditionalExpr && ((ConditionalExpr) parent).getCondition() != child)) {
-            child = parent;
-            parent = child.getParentNode().orElse(null);
-        }
         JavaParserFacade facade = JavaParserFacade.get(typeSolver);
 
         if (parent instanceof VariableDeclarator) {
@@ -109,10 +98,7 @@ public final class TargetTypes {
         if (parent instanceof ObjectCreationExpr) {
             ObjectCreationExpr objectCreation = (ObjectCreationExpr) parent;
             if (objectCreation.getType().isUsingDiamondOperator()) {
-                return ofArgument(
-                                objectCreation.getArguments(),
-                                (Expression) child,
-                                () -> facade.solve(objectCreation, withLambdas))
+                return ofArgument(objectCreation.getArguments(), child, () -> facade.solve(objectCreation, withLambdas))
                         .map(type -> (withLambdas
                                         ? facade.solveDiamondWithTarget(objectCreation)
                                         : facade.solveDiamondForLambdas(objectCreation))
@@ -120,31 +106,17 @@ public final class TargetTypes {
             }
             ResolvedType createdType = facade.convertToUsage(objectCreation.getType());
             // The type of the constructor parameter can refer to the type arguments, e.g. new TreeSet<String>(...)
-            return ofArgument(
-                            objectCreation.getArguments(),
-                            (Expression) child,
-                            () -> facade.solve(objectCreation, withLambdas))
+            return ofArgument(objectCreation.getArguments(), child, () -> facade.solve(objectCreation, withLambdas))
                     .map(type -> createdType.isReferenceType()
                             ? createdType.asReferenceType().useThisTypeParametersOnTheGivenType(type)
                             : type);
         }
         if (parent instanceof ExplicitConstructorInvocationStmt) {
             ExplicitConstructorInvocationStmt invocation = (ExplicitConstructorInvocationStmt) parent;
-            return ofArgument(
-                    invocation.getArguments(), (Expression) child, () -> facade.solve(invocation, withLambdas));
+            return ofArgument(invocation.getArguments(), child, () -> facade.solve(invocation, withLambdas));
         }
         if (parent instanceof ReturnStmt) {
             return ofReturnedValue(parent, withLambdas, typeSolver);
-        }
-        // The values of a switch expression have the target type of the switch (JLS 15.28.1)
-        if (parent instanceof YieldStmt) {
-            return parent.findAncestor(SwitchExpr.class).flatMap(switchExpr -> of(switchExpr, withLambdas, typeSolver));
-        }
-        if (parent instanceof ExpressionStmt
-                && parent.getParentNode().orElse(null) instanceof SwitchEntry
-                && parent.getParentNode().get().getParentNode().orElse(null) instanceof SwitchExpr
-                && ((SwitchEntry) parent.getParentNode().get()).getType() == SwitchEntry.Type.EXPRESSION) {
-            return of((SwitchExpr) parent.getParentNode().get().getParentNode().get(), withLambdas, typeSolver);
         }
         if (parent instanceof ExpressionStmt && parent.getParentNode().orElse(null) instanceof LambdaExpr) {
             return ofReturnedValue(parent, withLambdas, typeSolver);
@@ -198,7 +170,7 @@ public final class TargetTypes {
      */
     public static Optional<ResolvedType> ofLambda(LambdaExpr lambda, TypeSolver typeSolver) {
         Optional<ResolvedType> type = ofLambda(lambda, false, typeSolver);
-        Expression argument = argumentOf(lambda);
+        Expression argument = PossibleValues.outermost(lambda);
         Node parent = argument.getParentNode().orElse(null);
         if (!type.isPresent() || !(parent instanceof MethodCallExpr || CallTypes.isDiamond(parent))) {
             return type;
@@ -206,22 +178,9 @@ public final class TargetTypes {
         return Optional.of(CallTypes.withOtherLambdas((Expression) parent, argument, type.get(), typeSolver));
     }
 
-    /**
-     * The expression that is passed if the lambda or the method reference is, as in {@code f(b ? (s -> 1) : null)}.
-     */
-    public static Expression argumentOf(Expression function) {
-        Expression argument = function;
-        Node parent = argument.getParentNode().orElse(null);
-        while (parent instanceof EnclosedExpr || parent instanceof ConditionalExpr) {
-            argument = (Expression) parent;
-            parent = argument.getParentNode().orElse(null);
-        }
-        return argument;
-    }
-
     /** The target type of a lambda, also if it is an argument of a method call. */
     private static Optional<ResolvedType> ofLambda(LambdaExpr lambda, boolean withLambdas, TypeSolver typeSolver) {
-        Node argument = argumentOf(lambda);
+        Node argument = PossibleValues.outermost(lambda);
         Node parent = argument.getParentNode().orElse(null);
         if (!(parent instanceof MethodCallExpr)) {
             return of(lambda, withLambdas, typeSolver);

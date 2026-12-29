@@ -31,8 +31,9 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /**
- * Lambdas and method references in a conditional expression that is passed to a method: each operand has the functional
- * interface of the parameter as its target type (JLS 15.25.3). The expected types are the ones of javac.
+ * Lambdas and method references in a conditional or a switch expression that is passed to a method: each possible value
+ * has the functional interface of the parameter as its target type (JLS 15.25.3 and 15.28.1). The expected types are the
+ * ones of javac.
  */
 class ConditionalFunctionsTest {
 
@@ -50,7 +51,7 @@ class ConditionalFunctionsTest {
                     + " static String over(Runnable s) { return null; }"
                     + " static long over(Function<String, Integer> s) { return 1; }"
                     + " static void io() throws IOException {}"
-                    + " void m(boolean b, boolean c) { ";
+                    + " void m(boolean b, boolean c, int n) { ";
 
     private static CompilationUnit body(String body) {
         return parse(DECLARATIONS + body + " } }");
@@ -160,6 +161,48 @@ class ConditionalFunctionsTest {
         assertCall("String", "over(b ? r : () -> one())");
         assertCall("String", "over(b ? () -> one() : r)");
         assertCall("long", "over(b ? Integer::parseInt : g)");
+    }
+
+    @Test
+    void theResultsOfASwitchExpression() {
+        assertFunctions("Runnable", "run(switch (n) { case 1 -> () -> { }; default -> r; })");
+        assertFunctions("Runnable", "run(switch (n) { case 1 -> A::nop; case 2 -> null; default -> (() -> { }); })");
+        assertFunctions("Runnable", "new Thread(switch (n) { case 1 -> A::nop; default -> r; })");
+        assertFunctions("Runnable", "runAll(r, switch (n) { default -> { yield () -> { }; } })");
+        assertFunctions(
+                "Runnable",
+                "run(switch (n) { case 1: yield () -> { }; case 2: throw new Error(); default: { yield r; } })");
+        assertFunctions(
+                "Runnable",
+                "run(b ? switch (n) { case 1 -> c ? () -> { } : r; default -> switch (n) { default -> A::nop; }; } : r)");
+        assertFunctions("Runnable", "Runnable x = id(switch (n) { case 1 -> () -> { }; default -> r; })");
+        // The yield of another switch expression
+        assertFunctions(
+                "Runnable",
+                "run(switch (n) { case 1 -> { Runnable q = switch (n) { default -> { yield () -> { }; } }; yield q; }"
+                        + " default -> () -> { }; })");
+    }
+
+    @Test
+    void whatTheResultsOfASwitchExpressionReturn() {
+        assertCall("Integer", "apply(switch (n) { case 1 -> s -> s.length(); default -> s -> 1; })");
+        assertCall("Integer", "apply(switch (n) { case 1 -> { yield String::length; } default -> null; })");
+        assertCall("Integer", "apply(switch (n) { case 1: yield s -> s.length(); default: yield g; })");
+        assertCall("Number", "apply(switch (n) { case 1 -> s -> 1; case 2 -> s -> 2; default -> s -> 2.0; })");
+        assertCall("Action<IOException>", "action(switch (n) { case 1 -> () -> io(); default -> () -> { }; })");
+        assertCall("String", "over(switch (n) { case 1 -> () -> one(); case 2 -> r; default -> null; })");
+        assertCall("int", "over(switch (n) { case 1 -> () -> one(); default -> () -> 1; })");
+        // It is not a statement, hence this is not a Runnable
+        assertCall("int", "over(() -> switch (n) { default -> one(); })");
+    }
+
+    /** The lambda in an entry of a switch statement is not a value of the switch. */
+    @Test
+    void aSwitchStatement() {
+        CompilationUnit cu = body("switch (n) { case 1 -> run(() -> { }); default -> apply(s -> s.length()); }");
+        List<Expression> functions = functions(cu);
+        assertEquals("Runnable", simple(functions.get(0)));
+        assertEquals("Function<String,Integer>", simple(functions.get(1)).replace(", ", ","));
     }
 
     @Test

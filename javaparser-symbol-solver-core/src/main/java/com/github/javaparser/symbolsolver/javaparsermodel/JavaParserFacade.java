@@ -61,7 +61,6 @@ import java.util.*;
 import java.util.concurrent.ConcurrentMap;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
-import java.util.stream.Stream;
 
 /**
  * Class to be used by final users to solve symbols for JavaParser ASTs.
@@ -302,26 +301,10 @@ public class JavaParserFacade {
     }
 
     /**
-     * The possible values of an argument, that is more than one for a conditional expression.
-     */
-    private static Stream<Expression> possibleValues(Expression argument) {
-        if (argument.isEnclosedExpr()) {
-            return possibleValues(argument.asEnclosedExpr().getInner());
-        }
-        if (argument.isConditionalExpr()) {
-            return Stream.of(
-                            argument.asConditionalExpr().getThenExpr(),
-                            argument.asConditionalExpr().getElseExpr())
-                    .flatMap(JavaParserFacade::possibleValues);
-        }
-        return Stream.of(argument);
-    }
-
-    /**
      * What is known about the functional interface that an argument with a lambda or a method reference is for.
      */
     private LambdaArgumentTypePlaceholder placeholderOf(Expression argument, int position) {
-        List<LambdaExpr> lambdas = possibleValues(argument)
+        List<LambdaExpr> lambdas = PossibleValues.of(argument).stream()
                 .filter(Expression::isLambdaExpr)
                 .map(Expression::asLambdaExpr)
                 .collect(Collectors.toList());
@@ -342,7 +325,7 @@ public class JavaParserFacade {
      * depend on the parameter too.
      */
     private static Optional<Expression> valueWithKnownType(Expression argument) {
-        return possibleValues(argument)
+        return PossibleValues.of(argument).stream()
                 .filter(value -> !MethodInference.hasFunction(value)
                         && !value.isNullLiteralExpr()
                         && !value.isMethodCallExpr()

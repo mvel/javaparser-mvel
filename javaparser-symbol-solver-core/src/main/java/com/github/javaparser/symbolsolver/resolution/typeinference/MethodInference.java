@@ -42,6 +42,7 @@ import com.github.javaparser.resolution.types.ResolvedTypeVariable;
 import com.github.javaparser.resolution.types.parametrization.ResolvedTypeParametersMap;
 import com.github.javaparser.resolution.types.parametrization.TypeParameterSubstitution;
 import com.github.javaparser.symbolsolver.javaparsermodel.JavaParserFacade;
+import com.github.javaparser.symbolsolver.javaparsermodel.PossibleValues;
 import com.github.javaparser.symbolsolver.javaparsermodel.ThrownExceptions;
 import com.github.javaparser.utils.Pair;
 import java.util.ArrayList;
@@ -521,14 +522,7 @@ public final class MethodInference {
      * Is the argument, or one of its possible values, a lambda or a method reference?
      */
     public static boolean hasFunction(Expression argument) {
-        if (argument.isEnclosedExpr()) {
-            return hasFunction(argument.asEnclosedExpr().getInner());
-        }
-        if (argument.isConditionalExpr()) {
-            return hasFunction(argument.asConditionalExpr().getThenExpr())
-                    || hasFunction(argument.asConditionalExpr().getElseExpr());
-        }
-        return isFunction(argument);
+        return PossibleValues.of(argument).stream().anyMatch(MethodInference::isFunction);
     }
 
     /**

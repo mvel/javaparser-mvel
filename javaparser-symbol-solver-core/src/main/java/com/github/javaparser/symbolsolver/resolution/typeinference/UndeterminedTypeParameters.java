@@ -22,7 +22,6 @@
 package com.github.javaparser.symbolsolver.resolution.typeinference;
 
 import com.github.javaparser.ast.Node;
-import com.github.javaparser.ast.expr.ConditionalExpr;
 import com.github.javaparser.ast.expr.Expression;
 import com.github.javaparser.ast.expr.MethodCallExpr;
 import com.github.javaparser.ast.expr.ObjectCreationExpr;
@@ -35,6 +34,7 @@ import com.github.javaparser.resolution.declarations.ResolvedTypeParameterDeclar
 import com.github.javaparser.resolution.model.SymbolReference;
 import com.github.javaparser.resolution.types.ResolvedType;
 import com.github.javaparser.symbolsolver.javaparsermodel.JavaParserFacade;
+import com.github.javaparser.symbolsolver.javaparsermodel.PossibleValues;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -57,12 +57,10 @@ public final class UndeterminedTypeParameters {
         if (expression.isEnclosedExpr()) {
             return of(expression.asEnclosedExpr().getInner(), type, typeSolver);
         }
-        if (expression.isConditionalExpr()) {
-            ConditionalExpr conditional = expression.asConditionalExpr();
-            List<ResolvedTypeParameterDeclaration> result =
-                    new ArrayList<>(of(conditional.getThenExpr(), type, typeSolver));
-            result.addAll(of(conditional.getElseExpr(), type, typeSolver));
-            return result;
+        if (expression.isConditionalExpr() || expression.isSwitchExpr()) {
+            return PossibleValues.of(expression).stream()
+                    .flatMap(value -> of(value, type, typeSolver).stream())
+                    .collect(Collectors.toList());
         }
         if (!type.isReferenceType() && !type.isTypeVariable() && !type.isArray()) {
             return Collections.emptyList();

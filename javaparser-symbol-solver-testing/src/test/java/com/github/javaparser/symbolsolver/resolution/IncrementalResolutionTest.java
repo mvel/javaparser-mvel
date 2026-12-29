@@ -593,6 +593,7 @@ class IncrementalResolutionTest {
         "u(() -> q(x))",
         "u(b ? () -> q(x) : () -> { })",
         "w(b ? e -> new ArrayList<>(e) : e -> null)",
+        "u(switch (1) { case 1 -> () -> q(x); default -> { yield () -> { }; } })",
         "u(() -> { q(a); throw new Exception(); })",
         "q(y)",
         "1",

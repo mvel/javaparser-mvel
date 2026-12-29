@@ -127,6 +127,7 @@ public final class LambdaBodies {
                 || expression.isFieldAccessExpr()
                 || expression.isBinaryExpr()
                 || expression.isConditionalExpr()
+                || expression.isSwitchExpr()
                 || expression.isEnclosedExpr()
                 || expression.isInstanceOfExpr()
                 || expression.isCastExpr()

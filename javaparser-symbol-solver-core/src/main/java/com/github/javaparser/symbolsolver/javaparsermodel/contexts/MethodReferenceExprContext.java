@@ -43,7 +43,7 @@ import com.github.javaparser.resolution.model.SymbolReference;
 import com.github.javaparser.resolution.types.ResolvedLambdaConstraintType;
 import com.github.javaparser.resolution.types.ResolvedType;
 import com.github.javaparser.symbolsolver.javaparsermodel.JavaParserFacade;
-import com.github.javaparser.symbolsolver.javaparsermodel.TargetTypes;
+import com.github.javaparser.symbolsolver.javaparsermodel.PossibleValues;
 import java.util.*;
 
 public class MethodReferenceExprContext extends ExpressionContext<MethodReferenceExpr> {
@@ -100,7 +100,7 @@ public class MethodReferenceExprContext extends ExpressionContext<MethodReferenc
     ///
 
     private List<ResolvedType> inferArgumentTypes() {
-        Expression argument = TargetTypes.argumentOf(wrappedNode);
+        Expression argument = PossibleValues.outermost(wrappedNode);
         Node parent = demandParentNode(argument);
         if (parent instanceof MethodCallExpr) {
             MethodCallExpr methodCallExpr = (MethodCallExpr) parent;

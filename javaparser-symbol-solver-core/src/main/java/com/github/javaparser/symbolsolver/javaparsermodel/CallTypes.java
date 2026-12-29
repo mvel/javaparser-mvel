@@ -27,7 +27,6 @@ import com.github.javaparser.ast.body.VariableDeclarator;
 import com.github.javaparser.ast.expr.AssignExpr;
 import com.github.javaparser.ast.expr.BinaryExpr;
 import com.github.javaparser.ast.expr.CastExpr;
-import com.github.javaparser.ast.expr.ConditionalExpr;
 import com.github.javaparser.ast.expr.EnclosedExpr;
 import com.github.javaparser.ast.expr.Expression;
 import com.github.javaparser.ast.expr.FieldAccessExpr;
@@ -63,10 +62,10 @@ import com.github.javaparser.symbolsolver.resolution.typeinference.FunctionArgum
 import com.github.javaparser.symbolsolver.resolution.typeinference.LeastUpperBoundLogic;
 import com.github.javaparser.symbolsolver.resolution.typeinference.MethodInference;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -98,12 +97,8 @@ public final class CallTypes {
         if (inner.isLambdaExpr() || inner.isMethodReferenceExpr()) {
             return typeOfFunction(inner, type, typeSolver);
         }
-        if (inner.isConditionalExpr() && isRawType(type)) {
-            // Both operands are the same diamond, or something else that is a raw type
-            return withTarget(inner.asConditionalExpr().getThenExpr(), type, typeSolver);
-        }
-        if (inner.isConditionalExpr() && !isKnown(type, inner)) {
-            return typeOfOperands(inner.asConditionalExpr(), type, typeSolver);
+        if ((inner.isConditionalExpr() || inner.isSwitchExpr()) && (isRawType(type) || !isKnown(type, inner))) {
+            return typeOfValues(PossibleValues.of(inner), type, typeSolver);
         }
         if (!(inner instanceof MethodCallExpr)
                 || !hasTypeArguments(type)
@@ -127,24 +122,20 @@ public final class CallTypes {
 
     /**
      * The type of a conditional expression such as {@code b ? new ArrayList<>() : null} or
-     * {@code b ? f(() -> 1) : f(() -> 2)}, if it is not known without the target type or the lambdas of its operands.
+     * {@code b ? f(() -> 1) : f(() -> 2)}, or of a switch expression, if it is not known without the target type or the
+     * lambdas of its possible values.
      */
-    private static ResolvedType typeOfOperands(ConditionalExpr conditional, ResolvedType type, TypeSolver typeSolver) {
-        JavaParserFacade facade = JavaParserFacade.get(typeSolver);
-        ResolvedType thenType =
-                withTarget(conditional.getThenExpr(), facade.getType(conditional.getThenExpr()), typeSolver);
-        ResolvedType elseType =
-                withTarget(conditional.getElseExpr(), facade.getType(conditional.getElseExpr()), typeSolver);
-        if (thenType.equals(elseType) || elseType.isNull()) {
-            return thenType;
+    private static ResolvedType typeOfValues(List<Expression> values, ResolvedType type, TypeSolver typeSolver) {
+        Set<ResolvedType> types = values.stream()
+                .map(value -> withTarget(value, JavaParserFacade.get(typeSolver).getType(value), typeSolver))
+                .filter(valueType -> !valueType.isNull())
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        if (types.size() == 1) {
+            return types.iterator().next();
         }
-        if (thenType.isNull()) {
-            return elseType;
-        }
-        if (!thenType.isReferenceType() || !elseType.isReferenceType()) {
-            return type;
-        }
-        return LeastUpperBoundLogic.of().lub(new LinkedHashSet<>(Arrays.asList(thenType, elseType)));
+        return types.stream().allMatch(ResolvedType::isReferenceType)
+                ? LeastUpperBoundLogic.of().lub(types)
+                : type;
     }
 
     /**
@@ -290,10 +281,7 @@ public final class CallTypes {
     }
 
     private static boolean hasNoTarget(Expression call) {
-        Node parent = call.getParentNode().orElse(null);
-        while (parent instanceof EnclosedExpr || parent instanceof ConditionalExpr) {
-            parent = parent.getParentNode().orElse(null);
-        }
+        Node parent = PossibleValues.outermost(call).getParentNode().orElse(null);
         return !canHaveTarget(call)
                 || parent instanceof CastExpr
                 || parent instanceof VariableDeclarator
@@ -326,13 +314,9 @@ public final class CallTypes {
      */
     private static boolean returnsOpenDiamond(
             Expression argument, boolean isReturned, boolean withLambdas, TypeSolver typeSolver) {
-        if (argument.isEnclosedExpr()) {
-            return returnsOpenDiamond(argument.asEnclosedExpr().getInner(), isReturned, withLambdas, typeSolver);
-        }
-        if (argument.isConditionalExpr()) {
-            ConditionalExpr conditional = argument.asConditionalExpr();
-            return returnsOpenDiamond(conditional.getThenExpr(), isReturned, withLambdas, typeSolver)
-                    || returnsOpenDiamond(conditional.getElseExpr(), isReturned, withLambdas, typeSolver);
+        if (argument.isEnclosedExpr() || argument.isConditionalExpr() || argument.isSwitchExpr()) {
+            return PossibleValues.of(argument).stream()
+                    .anyMatch(value -> returnsOpenDiamond(value, isReturned, withLambdas, typeSolver));
         }
         if (argument.isLambdaExpr()) {
             return (withLambdas || !FunctionArguments.needsParameterTypes(argument))
@@ -376,12 +360,8 @@ public final class CallTypes {
      * Most calls are the scope of another one, or an operand. They do not have to be examined further.
      */
     private static boolean canHaveTarget(Expression call) {
-        Node child = call;
+        Node child = PossibleValues.outermost(call);
         Node parent = child.getParentNode().orElse(null);
-        while (parent instanceof EnclosedExpr || parent instanceof ConditionalExpr) {
-            child = parent;
-            parent = child.getParentNode().orElse(null);
-        }
         if (parent instanceof MethodCallExpr) {
             return ((MethodCallExpr) parent).getScope().orElse(null) != child;
         }
@@ -490,13 +470,8 @@ public final class CallTypes {
 
     private static Optional<ResolvedType> targetType(
             Expression call, ResolvedType type, boolean withLambdas, TypeSolver typeSolver) {
-        Node child = call;
+        Node child = PossibleValues.outermost(call);
         Node parent = child.getParentNode().orElse(null);
-        while (parent instanceof EnclosedExpr
-                || parent instanceof ConditionalExpr && ((ConditionalExpr) parent).getCondition() != child) {
-            child = parent;
-            parent = child.getParentNode().orElse(null);
-        }
         if (parent instanceof MethodCallExpr) {
             return targetTypeOfArgument((MethodCallExpr) parent, child, type, withLambdas, typeSolver);
         }
@@ -626,19 +601,14 @@ public final class CallTypes {
         if (creation.getArguments().stream().noneMatch(FunctionArguments::needsParameterTypes)) {
             return Optional.empty();
         }
-        Node result = creation;
+        Expression result = PossibleValues.outermost(creation);
         Node parent = result.getParentNode().orElse(null);
-        while (parent instanceof EnclosedExpr
-                || parent instanceof ConditionalExpr && ((ConditionalExpr) parent).getCondition() != result) {
-            result = parent;
-            parent = result.getParentNode().orElse(null);
-        }
         LambdaExpr lambda =
                 parent == null ? null : parent.findAncestor(LambdaExpr.class).orElse(null);
         if (lambda == null || !LambdaBodies.results(lambda).contains(result)) {
             return Optional.empty();
         }
-        Expression argument = TargetTypes.argumentOf(lambda);
+        Expression argument = PossibleValues.outermost(lambda);
         Node call = argument.getParentNode().orElse(null);
         if (!(call instanceof MethodCallExpr || isDiamond(call))
                 || positionOf(argument, ((NodeWithArguments<?>) call).getArguments()) < 0) {

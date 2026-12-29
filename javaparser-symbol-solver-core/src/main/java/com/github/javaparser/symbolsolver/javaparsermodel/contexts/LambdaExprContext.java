@@ -37,6 +37,7 @@ import com.github.javaparser.resolution.model.Value;
 import com.github.javaparser.resolution.types.ResolvedLambdaConstraintType;
 import com.github.javaparser.resolution.types.ResolvedType;
 import com.github.javaparser.symbolsolver.javaparsermodel.JavaParserFactory;
+import com.github.javaparser.symbolsolver.javaparsermodel.PossibleValues;
 import com.github.javaparser.symbolsolver.javaparsermodel.TargetTypes;
 import java.util.*;
 
@@ -61,7 +62,7 @@ public class LambdaExprContext extends ExpressionContext<LambdaExpr> {
                             && !parameter.getType().isVarType()) {
                         return Optional.of(new Value(decl.getType(), name));
                     }
-                    Node parentNode = demandParentNode(TargetTypes.argumentOf(wrappedNode));
+                    Node parentNode = demandParentNode(PossibleValues.outermost(wrappedNode));
                     if (parentNode instanceof MethodCallExpr) {
                         final int position = index;
                         return TargetTypes.ofLambda(wrappedNode, typeSolver)

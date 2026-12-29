@@ -242,33 +242,20 @@ public class TypeExtractor extends DefaultVisitorAdapter {
     }
 
     /**
-     * The type of a conditional expression with a lambda or a method reference: it is the functional interface that is
-     * expected, as for its operands (JLS 15.25.3).
+     * The type of a conditional or a switch expression with a lambda or a method reference: it is the functional
+     * interface that is expected, as for its possible values (JLS 15.25.3 and 15.28.1).
      */
-    private ResolvedType typeOfFunctions(ConditionalExpr node, Boolean solveLambdas) {
-        Expression thenExpr = node.getThenExpr();
-        Expression elseExpr = node.getElseExpr();
-        if (!MethodInference.hasFunction(thenExpr) || !MethodInference.hasFunction(elseExpr)) {
-            return facade.getType(MethodInference.hasFunction(thenExpr) ? thenExpr : elseExpr, solveLambdas);
-        }
-        ResolvedType type = facade.getType(thenExpr, solveLambdas);
-        if (!solveLambdas || type.equals(facade.getType(elseExpr, true))) {
+    private ResolvedType typeOfFunctions(Expression node, Boolean solveLambdas) {
+        List<Expression> functions = PossibleValues.of(node).stream()
+                .filter(MethodInference::hasFunction)
+                .collect(Collectors.toList());
+        ResolvedType type = facade.getType(functions.get(0), solveLambdas);
+        if (!solveLambdas || functions.stream().allMatch(function -> type.equals(facade.getType(function, true)))) {
             return type;
         }
-        // They return different types, hence neither of them says what the functional interface returns. The facade
-        // could give the type that is already known for the lambda, instead of the one of the parameter.
-        Expression function = thenExpr;
-        while (function.isEnclosedExpr() || function.isConditionalExpr()) {
-            if (function.isEnclosedExpr()) {
-                function = function.asEnclosedExpr().getInner();
-            } else {
-                ConditionalExpr conditional = function.asConditionalExpr();
-                function = MethodInference.hasFunction(conditional.getThenExpr())
-                        ? conditional.getThenExpr()
-                        : conditional.getElseExpr();
-            }
-        }
-        return function.accept(this, false);
+        // They return different types, hence none of them says what the functional interface returns. The facade could
+        // give the type that is already known for the lambda, instead of the one of the parameter.
+        return functions.get(0).accept(this, false);
     }
 
     /**
@@ -543,6 +530,9 @@ public class TypeExtractor extends DefaultVisitorAdapter {
 
     @Override
     public ResolvedType visit(SwitchExpr node, Boolean solveLambdas) {
+        if (MethodInference.hasFunction(node)) {
+            return typeOfFunctions(node, solveLambdas);
+        }
         NodeList<SwitchEntry> entries = node.getEntries();
 
         Set<ResolvedType> resolvedEntryTypes = entries.stream()
@@ -761,7 +751,7 @@ public class TypeExtractor extends DefaultVisitorAdapter {
 
     @Override
     public ResolvedType visit(LambdaExpr node, Boolean solveLambdas) {
-        Node parentNode = demandParentNode(TargetTypes.argumentOf(node));
+        Node parentNode = demandParentNode(PossibleValues.outermost(node));
         if (parentNode instanceof MethodCallExpr) {
             MethodCallExpr callExpr = (MethodCallExpr) parentNode;
             int pos = getParamPos(node);
@@ -954,7 +944,7 @@ public class TypeExtractor extends DefaultVisitorAdapter {
         // wrong — a reference expression's type is the functional interface it satisfies in
         // context (JLS §15.13), not the type being constructed.  They now fall through to the
         // same parent-context logic used for ordinary method references.
-        Node parentNode = demandParentNode(TargetTypes.argumentOf(node));
+        Node parentNode = demandParentNode(PossibleValues.outermost(node));
         if (parentNode instanceof MethodCallExpr) {
             MethodCallExpr callExpr = (MethodCallExpr) parentNode;
             int pos = getParamPos(node);
@@ -1040,7 +1030,7 @@ public class TypeExtractor extends DefaultVisitorAdapter {
     }
 
     private static int getParamPos(Expression node) {
-        Expression argument = TargetTypes.argumentOf(node);
+        Expression argument = PossibleValues.outermost(node);
         Node parentNode = demandParentNode(argument);
         if (parentNode instanceof MethodCallExpr) {
             return ((MethodCallExpr) parentNode).getArgumentPosition(argument);
