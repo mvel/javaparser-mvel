@@ -97,6 +97,31 @@ class TypeParameterIdentityTest {
     }
 
     @Test
+    void conditionalWithLocalAndAnonymousClasses() {
+        assertProbesWith(
+                "boolean b;",
+                "class P {} class Q extends P {} class R extends P {} probe(b ? new Q() : new R());"
+                        + " class I implements Comparable<K> { public int compareTo(K o) { return 0; } }"
+                        + " class J implements Comparable<K> { public int compareTo(K o) { return 0; } }"
+                        + " probe(b ? new I() : new J());"
+                        + " probe(b ? new ArrayList<K>() {} : new LinkedList<K>() {});",
+                "A.P",
+                "java.lang.Comparable<K>",
+                "java.util.AbstractList<K>");
+    }
+
+    @Test
+    void conditionalWhoseOperandsHaveATypeVariableOfTheirContextAsTypeArgument() {
+        assertProbesWith(
+                "boolean b;",
+                "probe(b ? new ArrayList<K>() : new LinkedList<K>()); probe(b ? new HashMap<K, List<V>>() : new"
+                        + " TreeMap<K, List<V>>()); probe(b ? new ArrayList<K[]>() : new LinkedList<K[]>());",
+                "java.util.AbstractList<K>",
+                "java.util.AbstractMap<K, java.util.List<V>>",
+                "java.util.AbstractList<K[]>");
+    }
+
+    @Test
     void conditionalWithAnOperandWhoseTypeArgumentsAreNotKnown() {
         assertProbesWith(
                 "boolean b;",

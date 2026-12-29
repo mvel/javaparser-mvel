@@ -450,7 +450,8 @@ public abstract class ResolvedReferenceType
      * hierarchy shadow the inherited ones and are not duplicated.
      */
     public Set<MethodUsage> getAllMethodsAsUsages() {
-        Set<MethodUsage> methods = new HashSet<>();
+        // The order has to be the same at each execution, because it can affect which method is selected
+        Set<MethodUsage> methods = new LinkedHashSet<>();
         Set<String> visitedSignatures = new HashSet<>();
         // Methods declared on this type, already substituted with this type's own arguments.
         for (MethodUsage methodUsage : getDeclaredMethods()) {

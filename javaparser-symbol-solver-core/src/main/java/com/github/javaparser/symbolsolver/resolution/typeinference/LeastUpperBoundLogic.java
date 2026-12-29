@@ -42,6 +42,7 @@ import com.google.common.collect.Sets;
 import java.io.Serializable;
 import java.util.*;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 public class LeastUpperBoundLogic {
 
@@ -390,13 +391,16 @@ public class LeastUpperBoundLogic {
     }
 
     /*
-     * Ids of the type declarations whose type variables are in the scope of the type: its own declaration and the
-     * declarations enclosing it.
+     * Ids of the type declarations whose type variables are in the scope of the type: its own declaration, the
+     * declarations enclosing it, and the ones where its type arguments are declared, as K in ArrayList<K>.
      */
     private Set<String> typeVariableContainers(ResolvedReferenceType type) {
-        Set<String> containers = new HashSet<>();
+        Set<String> containers = typeVariablesOfTypes(type)
+                .map(ResolvedTypeParameterDeclaration::getContainerId)
+                .collect(Collectors.toCollection(HashSet::new));
         Optional<ResolvedReferenceTypeDeclaration> declaration = type.getTypeDeclaration();
-        while (declaration.isPresent()) {
+        // An annotation has no type variables in its scope, and does not know its container
+        while (declaration.isPresent() && !declaration.get().isAnnotation()) {
             containers.add(declaration.get().getId());
             declaration = declaration.get().containerType();
         }
@@ -408,26 +412,29 @@ public class LeastUpperBoundLogic {
      * were not inferred.
      */
     private boolean mentionsTypeVariableOutOfScope(ResolvedType type, Set<String> typeVariableContainers) {
+        return typeVariablesOfTypes(type)
+                .anyMatch(typeParameter -> !typeVariableContainers.contains(typeParameter.getContainerId()));
+    }
+
+    private Stream<ResolvedTypeParameterDeclaration> typeVariablesOfTypes(ResolvedType type) {
         ResolvedType concreteType = concreteType(type);
         if (concreteType.isTypeVariable()) {
-            ResolvedTypeParameterDeclaration typeParameter =
-                    concreteType.asTypeVariable().asTypeParameter();
-            return typeParameter.declaredOnType() && !typeVariableContainers.contains(typeParameter.getContainerId());
+            return Stream.of(concreteType.asTypeVariable().asTypeParameter())
+                    .filter(ResolvedTypeParameterDeclaration::declaredOnType);
         }
         if (concreteType.isWildcard()) {
             return concreteType.asWildcard().isBounded()
-                    && mentionsTypeVariableOutOfScope(
-                            concreteType.asWildcard().getBoundedType(), typeVariableContainers);
+                    ? typeVariablesOfTypes(concreteType.asWildcard().getBoundedType())
+                    : Stream.empty();
         }
         if (concreteType.isArray()) {
-            return mentionsTypeVariableOutOfScope(
-                    concreteType.asArrayType().getComponentType(), typeVariableContainers);
+            return typeVariablesOfTypes(concreteType.asArrayType().getComponentType());
         }
         if (concreteType.isReferenceType()) {
             return concreteType.asReferenceType().typeParametersValues().stream()
-                    .anyMatch(typeArgument -> mentionsTypeVariableOutOfScope(typeArgument, typeVariableContainers));
+                    .flatMap(this::typeVariablesOfTypes);
         }
-        return false;
+        return Stream.empty();
     }
 
     private boolean isJavaLangObject(ResolvedType type) {

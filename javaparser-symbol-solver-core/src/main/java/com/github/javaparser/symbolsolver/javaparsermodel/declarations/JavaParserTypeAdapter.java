@@ -21,7 +21,6 @@
 
 package com.github.javaparser.symbolsolver.javaparsermodel.declarations;
 
-import com.github.javaparser.ast.CompilationUnit;
 import com.github.javaparser.ast.Node;
 import com.github.javaparser.ast.NodeList;
 import com.github.javaparser.ast.body.*;
@@ -288,11 +287,16 @@ public class JavaParserTypeAdapter<
                 .orElseThrow(() -> new RuntimeException("Parent context unexpectedly empty."));
     }
 
+    /**
+     * The type whose body declares the wrapped one: as a member, or among the statements of one of its methods.
+     */
     public Optional<ResolvedReferenceTypeDeclaration> containerType() {
-        return wrappedNode
-                .getParentNode()
-                .filter(parentNode -> !(parentNode instanceof CompilationUnit))
-                .map(node -> new JavaSymbolSolver(typeSolver).toTypeDeclaration(node));
+        return containerType(wrappedNode, typeSolver);
+    }
+
+    static Optional<ResolvedReferenceTypeDeclaration> containerType(Node declaration, TypeSolver typeSolver) {
+        return declaration.findAncestor(TypeDeclaration.class).map(type -> new JavaSymbolSolver(typeSolver)
+                .toTypeDeclaration(type));
     }
 
     public List<ResolvedFieldDeclaration> getFieldsForDeclaredVariables() {

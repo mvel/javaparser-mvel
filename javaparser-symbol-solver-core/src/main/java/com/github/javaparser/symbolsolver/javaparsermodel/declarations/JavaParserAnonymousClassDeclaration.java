@@ -269,8 +269,7 @@ public class JavaParserAnonymousClassDeclaration extends AbstractClassDeclaratio
 
     @Override
     public Optional<ResolvedReferenceTypeDeclaration> containerType() {
-        throw new UnsupportedOperationException(
-                "containerType is not supported for " + this.getClass().getCanonicalName());
+        return JavaParserTypeAdapter.containerType(wrappedNode, typeSolver);
     }
 
     @Override

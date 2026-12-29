@@ -170,7 +170,8 @@ public class ReferenceTypeImpl extends ResolvedReferenceType {
 
     @Override
     public Set<MethodUsage> getDeclaredMethods() {
-        Set<MethodUsage> methods = new HashSet<>();
+        // The order has to be the same at each execution, because it can affect which method is selected
+        Set<MethodUsage> methods = new LinkedHashSet<>();
         getTypeDeclaration().ifPresent(referenceTypeDeclaration -> {
             for (ResolvedMethodDeclaration methodDeclaration : referenceTypeDeclaration.getDeclaredMethods()) {
                 methods.add(substituteTypeParameters(new MethodUsage(methodDeclaration)));

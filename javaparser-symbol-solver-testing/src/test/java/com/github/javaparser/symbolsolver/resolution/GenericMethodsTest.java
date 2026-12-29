@@ -208,6 +208,16 @@ class GenericMethodsTest {
     }
 
     @Test
+    void referenceToAMethodThatOverridesAnotherOneWithAMoreSpecificType() {
+        assertTypeEveryTime(
+                "java.util.stream.Stream<A.C>",
+                NameExpr.class,
+                "class A { static class N { public N clone() { return null; } }"
+                        + " static class C extends N { public C clone() { return null; } }"
+                        + " void m(List<C> list) { var clones = list.stream().map(C::clone); Object o = clones; } }");
+    }
+
+    @Test
     void functionalMethodInheritedFromAnotherInterface() {
         assertTypeEveryTime(
                 "java.util.Map<C, java.util.Map<X, Y>>",
