@@ -21,7 +21,6 @@
 
 package com.github.javaparser.symbolsolver.javaparsermodel.contexts;
 
-import static com.github.javaparser.ast.expr.Expression.IS_NOT_ENCLOSED_EXPR;
 import static com.github.javaparser.resolution.Navigator.demandParentNode;
 
 import com.github.javaparser.ast.Node;
@@ -62,7 +61,7 @@ public class LambdaExprContext extends ExpressionContext<LambdaExpr> {
                             && !parameter.getType().isVarType()) {
                         return Optional.of(new Value(decl.getType(), name));
                     }
-                    Node parentNode = demandParentNode(wrappedNode, IS_NOT_ENCLOSED_EXPR);
+                    Node parentNode = demandParentNode(TargetTypes.argumentOf(wrappedNode));
                     if (parentNode instanceof MethodCallExpr) {
                         final int position = index;
                         return TargetTypes.ofLambda(wrappedNode, typeSolver)

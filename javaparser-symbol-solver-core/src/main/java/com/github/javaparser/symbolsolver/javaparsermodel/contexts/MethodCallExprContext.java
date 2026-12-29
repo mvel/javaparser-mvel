@@ -120,7 +120,7 @@ public class MethodCallExprContext extends ExpressionContext<MethodCallExpr> {
             for (int i = 0;
                     i < argumentsTypes.size() && i < wrappedNode.getArguments().size();
                     i++) {
-                if (isPolyExpression(wrappedNode.getArgument(i))) {
+                if (MethodInference.hasFunction(wrappedNode.getArgument(i))) {
                     argumentsTypes.set(
                             i,
                             typeOfScope.asReferenceType().useThisTypeParametersOnTheGivenType(argumentsTypes.get(i)));
@@ -129,13 +129,6 @@ public class MethodCallExprContext extends ExpressionContext<MethodCallExpr> {
         }
 
         return solveMethodAsUsage(typeOfScope, name, argumentsTypes, this);
-    }
-
-    private static boolean isPolyExpression(Expression expression) {
-        if (expression.isEnclosedExpr()) {
-            return isPolyExpression(expression.asEnclosedExpr().getInner());
-        }
-        return expression.isLambdaExpr() || expression.isMethodReferenceExpr();
     }
 
     /**

@@ -49,6 +49,7 @@ import com.github.javaparser.resolution.logic.MethodResolutionLogic;
 import com.github.javaparser.resolution.model.SymbolReference;
 import com.github.javaparser.resolution.types.ResolvedArrayType;
 import com.github.javaparser.resolution.types.ResolvedType;
+import com.github.javaparser.symbolsolver.resolution.typeinference.MethodInference;
 import java.util.Optional;
 import java.util.function.Supplier;
 
@@ -170,9 +171,7 @@ public final class TargetTypes {
         ResolvedType parameterType = MethodResolutionLogic.getMethodsExplicitAndVariadicParameterType(
                 constructor.getCorrespondingDeclaration(), position);
         // A functional interface passed as a variable arity argument
-        if (parameterType != null
-                && parameterType.isArray()
-                && (argument instanceof LambdaExpr || argument.isMethodReferenceExpr())) {
+        if (parameterType != null && parameterType.isArray() && MethodInference.hasFunction(argument)) {
             parameterType = parameterType.asArrayType().getComponentType();
         }
         return Optional.ofNullable(parameterType);
@@ -199,21 +198,22 @@ public final class TargetTypes {
      */
     public static Optional<ResolvedType> ofLambda(LambdaExpr lambda, TypeSolver typeSolver) {
         Optional<ResolvedType> type = ofLambda(lambda, false, typeSolver);
-        Node argument = argumentOf(lambda);
+        Expression argument = argumentOf(lambda);
         Node parent = argument.getParentNode().orElse(null);
         if (!type.isPresent() || !(parent instanceof MethodCallExpr || CallTypes.isDiamond(parent))) {
             return type;
         }
-        return Optional.of(
-                CallTypes.withOtherLambdas((Expression) parent, (Expression) argument, type.get(), typeSolver));
+        return Optional.of(CallTypes.withOtherLambdas((Expression) parent, argument, type.get(), typeSolver));
     }
 
-    /** The expression that is passed if the lambda is, as in {@code f(b ? (s -> 1) : null)}. */
-    static Node argumentOf(LambdaExpr lambda) {
-        Node argument = lambda;
+    /**
+     * The expression that is passed if the lambda or the method reference is, as in {@code f(b ? (s -> 1) : null)}.
+     */
+    public static Expression argumentOf(Expression function) {
+        Expression argument = function;
         Node parent = argument.getParentNode().orElse(null);
         while (parent instanceof EnclosedExpr || parent instanceof ConditionalExpr) {
-            argument = parent;
+            argument = (Expression) parent;
             parent = argument.getParentNode().orElse(null);
         }
         return argument;

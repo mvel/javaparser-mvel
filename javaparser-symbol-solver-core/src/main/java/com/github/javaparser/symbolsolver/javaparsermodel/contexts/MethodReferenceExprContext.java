@@ -23,8 +23,10 @@ package com.github.javaparser.symbolsolver.javaparsermodel.contexts;
 
 import static com.github.javaparser.resolution.Navigator.demandParentNode;
 
+import com.github.javaparser.ast.Node;
 import com.github.javaparser.ast.body.MethodDeclaration;
 import com.github.javaparser.ast.body.VariableDeclarator;
+import com.github.javaparser.ast.expr.Expression;
 import com.github.javaparser.ast.expr.MethodCallExpr;
 import com.github.javaparser.ast.expr.MethodReferenceExpr;
 import com.github.javaparser.ast.expr.ObjectCreationExpr;
@@ -41,6 +43,7 @@ import com.github.javaparser.resolution.model.SymbolReference;
 import com.github.javaparser.resolution.types.ResolvedLambdaConstraintType;
 import com.github.javaparser.resolution.types.ResolvedType;
 import com.github.javaparser.symbolsolver.javaparsermodel.JavaParserFacade;
+import com.github.javaparser.symbolsolver.javaparsermodel.TargetTypes;
 import java.util.*;
 
 public class MethodReferenceExprContext extends ExpressionContext<MethodReferenceExpr> {
@@ -97,10 +100,12 @@ public class MethodReferenceExprContext extends ExpressionContext<MethodReferenc
     ///
 
     private List<ResolvedType> inferArgumentTypes() {
-        if (demandParentNode(wrappedNode) instanceof MethodCallExpr) {
-            MethodCallExpr methodCallExpr = (MethodCallExpr) demandParentNode(wrappedNode);
+        Expression argument = TargetTypes.argumentOf(wrappedNode);
+        Node parent = demandParentNode(argument);
+        if (parent instanceof MethodCallExpr) {
+            MethodCallExpr methodCallExpr = (MethodCallExpr) parent;
             MethodUsage methodUsage = JavaParserFacade.get(typeSolver).solveMethodAsUsage(methodCallExpr);
-            int pos = methodCallExpr.getArgumentPosition(wrappedNode);
+            int pos = methodCallExpr.getArgumentPosition(argument);
             ResolvedMethodDeclaration rmd = methodUsage.getDeclaration();
             // Since variable parameters are represented by an array, in case we deal with
             // the variadic parameter we have to take into account the base type of the
@@ -112,11 +117,11 @@ public class MethodReferenceExprContext extends ExpressionContext<MethodReferenc
             return resolveLambdaTypes(lambdaType);
         }
 
-        if (demandParentNode(wrappedNode) instanceof ObjectCreationExpr) {
-            ObjectCreationExpr objectCreationExpr = (ObjectCreationExpr) demandParentNode(wrappedNode);
+        if (parent instanceof ObjectCreationExpr) {
+            ObjectCreationExpr objectCreationExpr = (ObjectCreationExpr) parent;
             ResolvedConstructorDeclaration rcd =
                     JavaParserFacade.get(typeSolver).solve(objectCreationExpr).getCorrespondingDeclaration();
-            int pos = objectCreationExpr.getArgumentPosition(wrappedNode);
+            int pos = objectCreationExpr.getArgumentPosition(argument);
             // Since variable parameters are represented by an array, in case we deal with
             // the variadic parameter we have to take into account the base type of the
             // array.
@@ -127,8 +132,8 @@ public class MethodReferenceExprContext extends ExpressionContext<MethodReferenc
             return resolveLambdaTypes(lambdaType);
         }
 
-        if (demandParentNode(wrappedNode) instanceof VariableDeclarator) {
-            VariableDeclarator variableDeclarator = (VariableDeclarator) demandParentNode(wrappedNode);
+        if (parent instanceof VariableDeclarator) {
+            VariableDeclarator variableDeclarator = (VariableDeclarator) parent;
             ResolvedType t = JavaParserFacade.get(typeSolver).convertToUsage(variableDeclarator.getType());
             Optional<MethodUsage> functionalMethod = FunctionalInterfaceLogic.getFunctionalMethod(t);
             if (functionalMethod.isPresent()) {
@@ -158,8 +163,8 @@ public class MethodReferenceExprContext extends ExpressionContext<MethodReferenc
             throw new UnsupportedOperationException();
         }
 
-        if (demandParentNode(wrappedNode) instanceof ReturnStmt) {
-            ReturnStmt returnStmt = (ReturnStmt) demandParentNode(wrappedNode);
+        if (parent instanceof ReturnStmt) {
+            ReturnStmt returnStmt = (ReturnStmt) parent;
             Optional<MethodDeclaration> optDeclaration = returnStmt.findAncestor(MethodDeclaration.class);
             if (optDeclaration.isPresent()) {
                 ResolvedType t = JavaParserFacade.get(typeSolver)

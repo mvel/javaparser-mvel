@@ -638,7 +638,7 @@ public final class CallTypes {
         if (lambda == null || !LambdaBodies.results(lambda).contains(result)) {
             return Optional.empty();
         }
-        Expression argument = (Expression) TargetTypes.argumentOf(lambda);
+        Expression argument = TargetTypes.argumentOf(lambda);
         Node call = argument.getParentNode().orElse(null);
         if (!(call instanceof MethodCallExpr || isDiamond(call))
                 || positionOf(argument, ((NodeWithArguments<?>) call).getArguments()) < 0) {

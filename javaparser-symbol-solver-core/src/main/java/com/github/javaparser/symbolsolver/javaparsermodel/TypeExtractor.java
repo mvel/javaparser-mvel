@@ -21,8 +21,6 @@
 
 package com.github.javaparser.symbolsolver.javaparsermodel;
 
-import static com.github.javaparser.ast.expr.Expression.EXCLUDE_ENCLOSED_EXPR;
-import static com.github.javaparser.ast.expr.Expression.IS_NOT_ENCLOSED_EXPR;
 import static com.github.javaparser.ast.stmt.SwitchEntry.Type.THROWS_STATEMENT;
 import static com.github.javaparser.resolution.Navigator.demandParentNode;
 
@@ -208,6 +206,9 @@ public class TypeExtractor extends DefaultVisitorAdapter {
      */
     @Override
     public ResolvedType visit(ConditionalExpr node, Boolean solveLambdas) {
+        if (MethodInference.hasFunction(node)) {
+            return typeOfFunctions(node, solveLambdas);
+        }
         ResolvedType thenExpr =
                 JavaParserFacade.withoutInferenceBounds(facade.getType(node.getThenExpr(), solveLambdas));
         ResolvedType elseExpr =
@@ -238,6 +239,36 @@ public class TypeExtractor extends DefaultVisitorAdapter {
             // There is nothing to do because, for the moment, we want to run actual implementation
         }
         return thenExpr;
+    }
+
+    /**
+     * The type of a conditional expression with a lambda or a method reference: it is the functional interface that is
+     * expected, as for its operands (JLS 15.25.3).
+     */
+    private ResolvedType typeOfFunctions(ConditionalExpr node, Boolean solveLambdas) {
+        Expression thenExpr = node.getThenExpr();
+        Expression elseExpr = node.getElseExpr();
+        if (!MethodInference.hasFunction(thenExpr) || !MethodInference.hasFunction(elseExpr)) {
+            return facade.getType(MethodInference.hasFunction(thenExpr) ? thenExpr : elseExpr, solveLambdas);
+        }
+        ResolvedType type = facade.getType(thenExpr, solveLambdas);
+        if (!solveLambdas || type.equals(facade.getType(elseExpr, true))) {
+            return type;
+        }
+        // They return different types, hence neither of them says what the functional interface returns. The facade
+        // could give the type that is already known for the lambda, instead of the one of the parameter.
+        Expression function = thenExpr;
+        while (function.isEnclosedExpr() || function.isConditionalExpr()) {
+            if (function.isEnclosedExpr()) {
+                function = function.asEnclosedExpr().getInner();
+            } else {
+                ConditionalExpr conditional = function.asConditionalExpr();
+                function = MethodInference.hasFunction(conditional.getThenExpr())
+                        ? conditional.getThenExpr()
+                        : conditional.getElseExpr();
+            }
+        }
+        return function.accept(this, false);
     }
 
     /**
@@ -730,7 +761,7 @@ public class TypeExtractor extends DefaultVisitorAdapter {
 
     @Override
     public ResolvedType visit(LambdaExpr node, Boolean solveLambdas) {
-        Node parentNode = demandParentNode(node, IS_NOT_ENCLOSED_EXPR);
+        Node parentNode = demandParentNode(TargetTypes.argumentOf(node));
         if (parentNode instanceof MethodCallExpr) {
             MethodCallExpr callExpr = (MethodCallExpr) parentNode;
             int pos = getParamPos(node);
@@ -923,7 +954,7 @@ public class TypeExtractor extends DefaultVisitorAdapter {
         // wrong — a reference expression's type is the functional interface it satisfies in
         // context (JLS §15.13), not the type being constructed.  They now fall through to the
         // same parent-context logic used for ordinary method references.
-        Node parentNode = demandParentNode(node);
+        Node parentNode = demandParentNode(TargetTypes.argumentOf(node));
         if (parentNode instanceof MethodCallExpr) {
             MethodCallExpr callExpr = (MethodCallExpr) parentNode;
             int pos = getParamPos(node);
@@ -1009,10 +1040,10 @@ public class TypeExtractor extends DefaultVisitorAdapter {
     }
 
     private static int getParamPos(Expression node) {
-        Node parentNode = demandParentNode(node, IS_NOT_ENCLOSED_EXPR);
+        Expression argument = TargetTypes.argumentOf(node);
+        Node parentNode = demandParentNode(argument);
         if (parentNode instanceof MethodCallExpr) {
-            MethodCallExpr call = (MethodCallExpr) parentNode;
-            return call.getArgumentPosition(node, EXCLUDE_ENCLOSED_EXPR);
+            return ((MethodCallExpr) parentNode).getArgumentPosition(argument);
         }
         throw new IllegalArgumentException();
     }

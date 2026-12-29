@@ -297,6 +297,10 @@ catches, throws again, or closes is considered as the JLS says. A type parameter
 replaced by its bound. The operands of a conditional expression such as `b ? new ArrayList<>() : null` are also typed with
 their target now. Another 10 expressions of the three projects are better, and none worse.
 
+A lambda or a method reference in a conditional expression that is passed to a method, as in `run(b ? () -> {} : r)`, has the
+type of the parameter. It could not be resolved, and neither could the call. All the operands decide which overloaded method
+is called.
+
 ### Edits compared with a fresh resolution
 
 `IncrementalResolutionTest` and `DeclarationChangesTest` change an AST at random, resolve some types between the changes, and
@@ -316,7 +320,8 @@ Each rule of the table of [what is discarded](#what-changes) was also broken on 
   has not been reviewed in full by another person.
 - **Changes that bypass the setters** are not noticed. Moving or replacing a node with the API of JavaParser is.
 - These bugs existed before, and remain:
-  - a call cannot be resolved if one of its arguments is a conditional expression with a lambda, as in `run(b ? () -> {} : r)`;
+  - a call cannot be resolved if one of its arguments is a switch expression with a lambda, as in
+    `run(switch (n) { case 1 -> () -> {}; default -> r; })`;
   - a type parameter that only the body of a lambda determines can remain unknown, e.g. in `f(x -> 1)`;
   - in code that does not compile: if a lambda calls a method that does not exist, whether the parameters of the other lambdas of
     the same call have a type can depend on what was asked before;

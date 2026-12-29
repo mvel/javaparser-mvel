@@ -591,6 +591,8 @@ class IncrementalResolutionTest {
         "g(a, HashMap::new)",
         "w((List<String> e) -> new ArrayList<>(e))",
         "u(() -> q(x))",
+        "u(b ? () -> q(x) : () -> { })",
+        "w(b ? e -> new ArrayList<>(e) : e -> null)",
         "u(() -> { q(a); throw new Exception(); })",
         "q(y)",
         "1",

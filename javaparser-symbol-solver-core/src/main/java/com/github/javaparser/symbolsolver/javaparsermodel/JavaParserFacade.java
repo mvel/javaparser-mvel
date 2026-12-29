@@ -61,6 +61,7 @@ import java.util.*;
 import java.util.concurrent.ConcurrentMap;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * Class to be used by final users to solve symbols for JavaParser ASTs.
@@ -300,12 +301,53 @@ public class JavaParserFacade {
         return res;
     }
 
-    private static Expression withoutParentheses(Expression expression) {
-        Expression inner = expression;
-        while (inner.isEnclosedExpr()) {
-            inner = inner.asEnclosedExpr().getInner();
+    /**
+     * The possible values of an argument, that is more than one for a conditional expression.
+     */
+    private static Stream<Expression> possibleValues(Expression argument) {
+        if (argument.isEnclosedExpr()) {
+            return possibleValues(argument.asEnclosedExpr().getInner());
         }
-        return inner;
+        if (argument.isConditionalExpr()) {
+            return Stream.of(
+                            argument.asConditionalExpr().getThenExpr(),
+                            argument.asConditionalExpr().getElseExpr())
+                    .flatMap(JavaParserFacade::possibleValues);
+        }
+        return Stream.of(argument);
+    }
+
+    /**
+     * What is known about the functional interface that an argument with a lambda or a method reference is for.
+     */
+    private LambdaArgumentTypePlaceholder placeholderOf(Expression argument, int position) {
+        List<LambdaExpr> lambdas = possibleValues(argument)
+                .filter(Expression::isLambdaExpr)
+                .map(Expression::asLambdaExpr)
+                .collect(Collectors.toList());
+        if (lambdas.isEmpty()) {
+            return new LambdaArgumentTypePlaceholder(position);
+        }
+        Optional<Boolean> returnsValue = lambdas.stream()
+                .map(lambda -> LambdaBodies.returnsValue(lambda, typeSolver))
+                .filter(Optional::isPresent)
+                .findFirst()
+                .orElse(Optional.empty());
+        return new LambdaArgumentTypePlaceholder(
+                position, lambdas.get(0).getParameters().size(), returnsValue);
+    }
+
+    /**
+     * In {@code b ? () -> {} : r} the variable says more about the parameter than the lambda does. Another call can
+     * depend on the parameter too.
+     */
+    private static Optional<Expression> valueWithKnownType(Expression argument) {
+        return possibleValues(argument)
+                .filter(value -> !MethodInference.hasFunction(value)
+                        && !value.isNullLiteralExpr()
+                        && !value.isMethodCallExpr()
+                        && !CallTypes.isDiamond(value))
+                .findFirst();
     }
 
     private void solveArguments(
@@ -316,16 +358,8 @@ public class JavaParserFacade {
             List<LambdaArgumentTypePlaceholder> placeholders) {
         int i = 0;
         for (Expression parameterValue : args) {
-            parameterValue = withoutParentheses(parameterValue);
-            if (MethodInference.hasFunction(parameterValue)) {
-                // The two values of a conditional expression are for the same functional interface
-                while (parameterValue.isConditionalExpr()) {
-                    ConditionalExpr conditional = parameterValue.asConditionalExpr();
-                    Expression thenExpr = conditional.getThenExpr();
-                    parameterValue = withoutParentheses(
-                            MethodInference.hasFunction(thenExpr) ? thenExpr : conditional.getElseExpr());
-                }
-            }
+            boolean hasFunction = MethodInference.hasFunction(parameterValue);
+            Optional<Expression> knownValue = hasFunction ? valueWithKnownType(parameterValue) : Optional.empty();
             // In order to resolve a call with a lambda expr as an argument, the functional interface implemented
             // by that lambda must be determined. This is done by collecting the candidate functional methods in
             // scope and then excluding non-applicable methods if any of the following hold:
@@ -337,19 +371,14 @@ public class JavaParserFacade {
             // For JavaParser to be able to perform the same filtering, we need to keep track of the number of
             // arguments to the lambda, as well as whether there is an explicit void/non-void return statement,
             // so this information is added to the `LambdaArgumentTypePlaceholder` in the block below.
-            if (parameterValue.isLambdaExpr()) {
-                LambdaExpr lambdaExpr = parameterValue.asLambdaExpr();
-                LambdaArgumentTypePlaceholder placeholder = new LambdaArgumentTypePlaceholder(
-                        i, lambdaExpr.getParameters().size(), LambdaBodies.returnsValue(lambdaExpr, typeSolver));
-                argumentTypes.add(placeholder);
-                placeholders.add(placeholder);
-            } else if (parameterValue.isMethodReferenceExpr()) {
-                LambdaArgumentTypePlaceholder placeholder = new LambdaArgumentTypePlaceholder(i);
+            if (hasFunction && !knownValue.isPresent()) {
+                LambdaArgumentTypePlaceholder placeholder = placeholderOf(parameterValue, i);
                 argumentTypes.add(placeholder);
                 placeholders.add(placeholder);
             } else {
                 try {
-                    argumentTypes.add(JavaParserFacade.get(typeSolver).getType(parameterValue, solveLambdas));
+                    argumentTypes.add(
+                            JavaParserFacade.get(typeSolver).getType(knownValue.orElse(parameterValue), solveLambdas));
                 } catch (Exception e) {
                     throw failureHandler.handle(
                             e,
