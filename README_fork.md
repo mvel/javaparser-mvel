@@ -15,12 +15,6 @@ What this fork offers to them:
 
 The code generators (`javaparser-core-generators`, `javaparser-core-metamodel-generator`) know the nodes of JavaParser only. CI runs them and the formatter (`.github/workflows/formatting_check.yml`), and fails if they change a file. This keeps the difference to JavaParser small: only what is meant to be different.
 
-## CI on JDK 21
+## CI
 
-CI (`.github/workflows/maven_tests.yml`) runs the tests on JDK 17 and 21.
-On JDK 21, `javaparser-symbol-solver-testing` is skipped, because the upstream symbol solver tests support JDK 18 at most:
-
-- `AbstractSymbolResolutionTest.TestJdk` only knows JDK 8-18 and throws `IllegalStateException` on newer JDKs
-- Ancestor assertions (e.g. for `ArrayList` / `List`) do not expect `java.util.SequencedCollection`, which was added in JDK 21
-
-These tests are kept as they are in upstream to avoid conflicts when rebasing onto newer javaparser releases.
+CI (`.github/workflows/maven_tests.yml`) runs all the tests on JDK 17 and 21, and once more in a Turkish locale.
